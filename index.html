@@ -494,7 +494,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
 
 <div class="card" id="selfCard" style="display:none;background:#fff8e6;">
   <h3>Курсы партнёра <span id="selfName" style="font-weight:normal;"></span></h3>
-  <div class="help"><b>Зачем этот блок.</b> Этот обмен ведёт партнёр: он сам принимает рубли и сам выдаёт клиенту донги, а нам присылает два курса. По ним считается наш доход. Сумму клиенту курсы не меняют — она уже посчитана. Без курсов операция не перенесётся.</div>
+  <div class="help"><b>Зачем этот блок.</b> Этот обмен ведёт партнёр: деньги клиента принимает он и выдаёт донги из своей кассы, а нам присылает курсы. Курс USDT-VND нужен всегда, для рублей безнал ещё курс RUB-USDT. Если клиент отдаёт наличные рубли, доллары или евро, курс партнёра в донгах вписывается в окне партнёра, расчёт «VND нал». По курсам считается наш доход. Сумму клиенту курсы не меняют — она уже посчитана. Без курсов операция не перенесётся.</div>
   <div id="selfRubBox">
     <label for="selfRub">Курс RUB-USDT от партнёра</label>
     <input type="text" id="selfRub" inputmode="decimal" autocomplete="off" oninput="fmtInput(this, 4); selfHint()">
@@ -575,10 +575,10 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       <option value="partner">Партнер из своих — выводить не нужно</option>
       <option value="ours">Наши донги — пойдёт в наш вывод</option>
     </select>
-    <div class="help">«Партнер из своих» — донги клиенту он выдал свои: нужны его два курса, через нашу
-      кассу донги не идут. «Наши донги» — донги партнёру переводим мы через онлайн-кассу: операция
-      появится в выводе Нячанга, курс USDT-VND даст наш вывод, от партнёра нужен только курс RUB-USDT.
-      Ответ пишется в столбец «Чьи донги» «Реестра операций», поправить можно прямо в таблице.</div>
+    <div class="help">Обычно — «Партнер из своих»: деньги клиента принимает партнёр и выдаёт донги из своей
+      кассы, через нашу кассу донги не идут, нужны его курсы. «Наши донги» — только когда донги под этот
+      обмен мы вывели и заранее перевели партнёру: операция появится в выводе Нячанга, курс USDT-VND даст
+      наш вывод. Ответ пишется в столбец «Чьи донги» «Реестра операций», поправить можно прямо в таблице.</div>
   </div>
   
   <div id="opNumBox" style="margin-top:10px;">
@@ -2025,7 +2025,11 @@ function onlineCashProblem(calc) {
 
 var CITY_SELF_SETTLE = { 'Нячанг': 'Сухарев' };
 var DONGS_PARTNER_CLI = 'Партнер из своих', DONGS_OURS_CLI = 'Наши донги';
-function selfPartnerPair_(calc) { return !!calc && !calc.pairs && calc.valFrom === 'RUB' && calc.valTo === 'VND'; }
+var SELF_FROM_CLI = ['RUB', 'USDT', 'USD', 'EUR'];
+function selfPartnerPair_(calc) {
+  if (!calc || calc.pairs || calc.valTo !== 'VND' || SELF_FROM_CLI.indexOf(calc.valFrom) < 0) return false;
+  return !((calc.valFrom === 'USD' || calc.valFrom === 'EUR') && calc.formFrom !== 'нал');
+}
 function selfDongsOurs_(calc) {
   var c = calc !== undefined ? calc : (typeof lastCalc !== 'undefined' ? lastCalc : null);
   if (c && !selfPartnerPair_(c)) return true;
@@ -2095,9 +2099,15 @@ function selfHint() {
   if (!calc) { box.innerHTML = ''; return; }
   if (calc.pairs) { box.innerHTML = '<span style="color:#990000;">Операции партнёра вносятся одной парой валют: сделайте обмены по отдельности.</span>'; return; }
   var need = selfNeed_(calc);
+  if (need.vnd && calc.formFrom === 'нал' && (calc.valFrom === 'USD' || calc.valFrom === 'EUR' || calc.valFrom === 'RUB')) {
+    box.innerHTML = calc.valFrom === 'USD'
+      ? 'Доллары клиента остаются у партнёра: отметьте «Через партнёра», выберите «VND нал» и впишите сумму в донгах по его курсу.'
+      : 'Курс партнёра в донгах за ' + (calc.valFrom === 'RUB' ? 'рубль' : 'евро') + ' вписывается в окне партнёра, расчёт «VND нал».';
+    return;
+  }
   var r = parseNum(document.getElementById('selfRub').value), v = parseNum(document.getElementById('selfVnd').value);
   if ((need.rub && !(r > 0)) || (need.vnd && !(v > 0))) { box.innerHTML = ''; return; }
-  var got = need.rub ? Number(calc.sumFrom) / r : NaN;
+  var got = need.rub ? Number(calc.sumFrom) / r : (calc.valFrom === 'USDT' ? Number(calc.sumFrom) : NaN);
   var gave = need.vnd ? Number(calc.sumTo) / v : NaN;
   if (isFinite(got) && isFinite(gave)) box.innerHTML = 'Наш доход по курсам партнёра ≈ <b>' + (Math.floor((got - gave) * 10000) / 10000) + ' USDT</b>';
   else if (selfDongsOurs_() && calc.valTo === 'VND') box.innerHTML = 'Донги наши: доход посчитается по курсу нашего вывода';
