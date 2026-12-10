@@ -61,6 +61,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     raifManualAddFromClient: k('/raif/manual/save', [null, 'sign', 'payload']),
     raifManualEditFromClient: k('/raif/manual/save', [null, 'sign', 'payload', 'edit']),
     raifManualCancelFromClient: k('/raif/manual/cancel', [null, 'edit']),
+    doneOpsDayFromClient: k('/done/day', [null, 'key']),
     closeStatusFromClient: k('/close/status', [null, 'key', 'city']),
     closePendingFromClient: k('/close/pending', [null, 'city']),
     closeInitFromClient: k('/close/init', [null, 'p']),
@@ -202,6 +203,10 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   .ed-group { margin: 14px 0 2px; font-size: 12px; color: #888; text-transform: uppercase; letter-spacing: .5px; }
   .help { background: #f4f6fb; border-left: 3px solid #9bb4e8; color: #4a5568; font-size: 12.5px; line-height: 1.45; border-radius: 4px; padding: 7px 9px; margin: 6px 0 4px; }
   .help b { color: #2d3a55; }
+  .help.help-fold { display: none; }
+  .help.help-fold.help-open { display: block; }
+  button.help-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; min-width: 26px; padding: 0; margin: 6px 0 2px; border: 1px solid #9bb4e8; border-radius: 50%; background: #f4f6fb; color: #2d3a55; font-size: 15px; font-weight: bold; line-height: 1; box-shadow: none; }
+  button.help-btn.on { background: #9bb4e8; color: #fff; }
   .tl-ev { border-top: 1px solid #eee; padding: 8px 0; font-size: 14px; color: #333; }
   .tl-ev:first-child { border-top: none; }
   .tl-ev.create b { color: #b45f06; } .tl-ev.deduct b { color: #1a56c4; } .tl-ev.excess, .tl-ev.error { color: #cc0000; }
@@ -324,6 +329,16 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   .wd-net { font-weight: bold; white-space: nowrap; font-size: 14px; }
   .wd-net.neg { color: #38761d; }
   .wd-total { background: #e8f0fe; border-radius: 8px; padding: 12px; margin-top: 10px; font-size: 16px; text-align: center; }
+  .wd-op.wd-gold { background: linear-gradient(110deg, #fff3c4 0%, #ffe082 22%, #fffdf2 40%, #ffd54f 58%, #fff3c4 78%, #ffe9a6 100%);
+    background-size: 250% 100%; animation: wdGlitter 2.8s linear infinite; border: 1px solid #e0b400; border-radius: 10px;
+    box-shadow: 0 0 10px rgba(255, 193, 7, .55); padding: 10px 8px; margin: 6px 0; }
+  .wd-op.wd-gold + .wd-op { border-top: none; }
+  @keyframes wdGlitter { 0% { background-position: 100% 0; } 100% { background-position: -150% 0; } }
+  .wd-gold-note { display: inline-block; margin-top: 6px; font-weight: bold; color: #7a5200; background: rgba(255, 255, 255, .7);
+    border-radius: 6px; padding: 2px 8px; }
+  .wd-gold-box { margin-top: 8px; padding: 8px 10px; border-radius: 8px; font-size: 14px; color: #7a5200;
+    background: linear-gradient(110deg, #fff3c4, #ffe082, #fffdf2, #ffd54f, #fff3c4); background-size: 250% 100%;
+    animation: wdGlitter 2.8s linear infinite; border: 1px solid #e0b400; }
   .wd-pend { border: 2px solid #f1c232; border-radius: 10px; padding: 12px; margin-bottom: 12px; background: #fffbea; }
   #lockScreen {
     position: fixed; top: 0; left: 0; right: 0; bottom: 0;
@@ -361,7 +376,6 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
 </div>
 <template id="seniorTabs">
   <div class="tab" id="tabRates" onclick="switchTab('rates')">Курсы</div>
-  <div class="tab" id="tabWithdraw" onclick="switchTab('withdraw')">Вывод</div>
   <div class="tab" id="tabEdit" onclick="switchTab('edit')">Правка</div>
   <div class="tab" id="tabCash" onclick="switchTab('cash')">Закрытие кассы</div>
   <div class="tab" id="tabReview" onclick="switchTab('review')">Отзыв</div>
@@ -502,14 +516,14 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
 
 <div class="card" id="selfCard" style="display:none;background:#fff8e6;">
   <h3>Курсы партнёра <span id="selfName" style="font-weight:normal;"></span></h3>
-  <div class="help"><b>Зачем этот блок.</b> Этот обмен ведёт партнёр: деньги клиента принимает он и выдаёт донги из своей кассы, а нам присылает курсы. Курс USDT-VND нужен всегда, для рублей безнал ещё курс RUB-USDT. Если клиент отдаёт наличные рубли, доллары или евро, курс партнёра в донгах вписывается в окне партнёра, расчёт «VND нал». По курсам считается наш доход. Сумму клиенту курсы не меняют — она уже посчитана. Без курсов операция не перенесётся.</div>
+  <div class="help"><b>Зачем этот блок.</b> Этот обмен провёл партнёр из своей кассы. Его курсы нужны, только чтобы посчитать наш доход: сумму клиенту они не меняют.<br>• <b>Курс USDT-VND</b> — сколько донгов партнёр даёт за 1 USDT. Пятизначное число, сейчас около 26 600. Сюда не вписывается сумма обмена. Не нужен, если клиент отдал наличные доллары: доход в донгах считается по курсу партнёра за 1 USD из окна партнёра, а в USDT переводится по курсу USDT-VND с Bybit на момент операции — калькулятор берёт его сам.<br>• <b>Курс RUB-USDT</b> — сколько рублей за 1 USDT, около 80–90. Нужен, только если клиент отдал рубли безналом.<br>• Клиент отдал наличные рубли, доллары или евро — выше отметьте «Через партнёра», выберите «VND нал» и впишите его курс в донгах.<br>Без курсов операция не перенесётся.</div>
   <div id="selfRubBox">
-    <label for="selfRub">Курс RUB-USDT от партнёра</label>
-    <input type="text" id="selfRub" inputmode="decimal" autocomplete="off" oninput="fmtInput(this, 4); selfHint()">
+    <label for="selfRub">Курс RUB-USDT от партнёра (рублей за 1 USDT)</label>
+    <input type="text" id="selfRub" inputmode="decimal" autocomplete="off" placeholder="например, 87,50" oninput="fmtInput(this, 4); selfHint()">
   </div>
   <div id="selfVndBox">
-    <label for="selfVnd">Курс USDT-VND от партнёра</label>
-    <input type="text" id="selfVnd" inputmode="decimal" autocomplete="off" oninput="fmtInput(this, 2); selfHint()">
+    <label for="selfVnd">Курс USDT-VND от партнёра (донгов за 1 USDT)</label>
+    <input type="text" id="selfVnd" inputmode="decimal" autocomplete="off" placeholder="например, 26 600" oninput="fmtInput(this, 2); selfHint()">
   </div>
   <div id="selfHintBox" style="color:#274e13;font-size:13px;margin-top:6px;"></div>
 </div>
@@ -703,7 +717,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     <div id="wdPending"></div>
     <div class="card" id="wdOpsCard">
       <h3>Операции, по которым донги ещё не выведены</h3>
-      <div class="help"><b>Все города одним списком.</b> Донги лежат в общем котле, поэтому вывод один на все города. Если в списке есть операции разных городов, у каждой подписан город.<br><b>Зачем этот экран.</b> Клиентам мы выдаём донги из кассы, а обратно в кассу они возвращаются только когда мы выводим их (с карты или через банкомат). Здесь вы отмечаете операции, по которым выводите сейчас, и приложение считает точную сумму: «отдали донги минус получили донги». Зелёный минус значит, что по операции в кассе донгов уже стало больше. После вывода вернитесь и впишите курс: по нему в операциях считается доход в USDT. Комиссии за вывод нет. Если банк списал комиссию за банкомат, её вносят при закрытии кассы.<br><b>Операции, где донги пришли к нам</b> (клиент отдал донги, мы отдали рубли), тоже отмечайте и закрывайте курсом — даже если по итогу выводить нечего. Пока по такой операции нет курса вывода, доход по ней не считается вовсе.</div>
+      <div class="help"><b>Все города одним списком.</b> Донги лежат в общем котле, поэтому вывод один на все города. Если в списке есть операции разных городов, у каждой подписан город.<br><b>Зачем этот экран.</b> Клиентам мы выдаём донги из кассы, а обратно в кассу они возвращаются только когда мы выводим их (с карты или через банкомат). Здесь вы отмечаете операции, по которым выводите сейчас, и приложение считает точную сумму: «отдали донги минус получили донги». Зелёный минус значит, что по операции в кассе донгов уже стало больше. После вывода вернитесь и впишите курс: по нему в операциях считается доход в USDT. Комиссии за вывод нет. Если банк списал комиссию за банкомат, её вносят при закрытии кассы.<br><b>Операции, где донги пришли к нам</b> (клиент отдал донги, мы отдали рубли), тоже отмечайте и закрывайте курсом — даже если по итогу выводить нечего. Пока по такой операции нет курса вывода, доход по ней не считается вовсе.<br><b>Золотом подсвечены обмены, где клиент отдал наличные доллары и они остались в кассе.</b> На эту сумму попросите у Юли USDT: 1 доллар = 1 USDT. Подсказка висит и у зафиксированного вывода, пока он ждёт курса.</div>
       <div id="wdList"></div>
       <div class="wd-total" id="wdTotal" style="display:none;"></div>
       <div id="wdMsg"></div>
@@ -1118,6 +1132,17 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   <div id="zpResult"></div>
 </div>
 </template>
+<div id="donePanel" style="display:none;">
+  <div class="card">
+    <h3>Завершённые операции</h3>
+    <div class="help">Все операции, которые внесены в калькулятор за выбранный день. Вечером перед выводом сверьте их с чатами «Заявки Дананг», «Заявки Нячанг» и «Онлайн-заявки»: каждая заявка из чата должна быть здесь, и суммы должны совпадать. Список разбит по чатам: серия 01 — «Заявки Дананг», 02 — «Заявки Нячанг», 11 и 21 — «Онлайн-заявки». Рядом с номером видно, что с донгами: «ждёт вывода», «в выводе … · ждёт курса» или «выведено». Нажмите на операцию, чтобы открыть всё, что по ней внесено. Аннулированные операции сюда не попадают.</div>
+    <label>Дата</label>
+    <input type="date" id="doneDate" onchange="doneReset()">
+    <button type="button" class="btn-calc" id="btnDone" onclick="doneLoad()">Показать операции за выбранный день</button>
+    <div id="doneMsg"></div>
+    <div id="doneList"></div>
+  </div>
+</div>
 <div id="partnerModal">
   <div class="pm-card">
     <h3 id="pmTitle">Курс партнёра по USD</h3>
@@ -1186,8 +1211,8 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   <div class="pm-card">
     <h3>Откуда рубли клиенту</h3>
     <div class="pm-op" id="roOp"></div>
-    <div class="help"><b>Почему показан этот экран.</b> Сумма для клиента считается от курса USDT-RUB Рапиры (лист «Джарвис»), сверху наша наценка из «Процентов». Здесь отмечаете, откуда рубли на самом деле: у партнёра по его курсу или со своей карты — от этого зависит доход. Если партнёр даёт рубли дороже рынка, калькулятор предупредит.</div>
-    <div class="help" id="roNoRubNote" style="display:none;color:#b45f06;">Сумма рублей ещё не посчитана: впишите курс USDT-RUB. Сумму крипты и транши можно указать при расчёте от суммы, которую хочет получить клиент.</div>
+    <div class="help"><b>Почему показан этот экран.</b> Сумма для клиента считается от курса, по которому мы на самом деле берём рубли, сверху наша наценка из «Процентов». У партнёра — по его курсу (сколько рублей он даёт за 1 USDT), со своей карты — по USDT-RUB Рапиры (лист «Джарвис»), частями — средний по траншам. Чем хуже курс партнёра, тем больше донгов отдаёт клиент.</div>
+    <div class="help" id="roNoRubNote" data-nohide style="display:none;color:#b45f06;">Сумма рублей ещё не посчитана: впишите курс USDT-RUB. Сумму крипты и транши можно указать при расчёте от суммы, которую хочет получить клиент.</div>
 
     <div class="pm-seg">
       <button type="button" id="roBtn_card" onclick="roPick('card')">Со своей карты</button>
@@ -1326,7 +1351,7 @@ function applyRole(r, pin) {
   }
   if (r === 'senior') {
     seniorPin = pin; ratesPin = pin; ownerPin = '';
-    if (!document.getElementById('tabWithdraw')) {
+    if (!document.getElementById('tabEdit')) {
       var opTab = document.getElementById('tabRates'); if (opTab) opTab.parentNode.removeChild(opTab);
       bar.insertAdjacentHTML('beforeend', document.getElementById('seniorTabs').innerHTML);
       var oldC2 = document.getElementById('cash2Panel'); if (oldC2) oldC2.parentNode.removeChild(oldC2);
@@ -1334,7 +1359,8 @@ function applyRole(r, pin) {
       hostS.innerHTML = document.getElementById('seniorPanels').innerHTML;
       var anchorS = document.getElementById('partnerModal');
       while (hostS.firstChild) anchorS.parentNode.insertBefore(hostS.firstChild, anchorS);
-      Array.prototype.forEach.call(document.querySelectorAll('#ratesPanel,#withdrawPanel,#editPanel,#cashPanel,#reviewPanel'), function (p) { p.style.display = 'none'; });
+      var wdS = document.getElementById('withdrawPanel'); if (wdS) wdS.parentNode.removeChild(wdS);
+      Array.prototype.forEach.call(document.querySelectorAll('#ratesPanel,#editPanel,#cashPanel,#reviewPanel'), function (p) { p.style.display = 'none'; });
     }
     mountClientRates('crHostSenior');
     mountOurRates('orHostSenior');
@@ -1355,6 +1381,14 @@ function applyRole(r, pin) {
   } else {
     seniorPin = ''; ratesPin = pin; ownerPin = '';
     if (!document.getElementById('tabRates')) bar.insertAdjacentHTML('beforeend', '<div class="tab" id="tabRates" onclick="switchTab(\'rates\')">Курсы</div>');
+    var tplOp = document.createElement('div');
+    tplOp.innerHTML = document.getElementById('seniorPanels').innerHTML;
+    var ancOp = document.getElementById('partnerModal');
+    ['cash2Panel', 'reviewPanel'].forEach(function (pid) {
+      if (document.getElementById(pid)) return;
+      var pOp = tplOp.querySelector('#' + pid);
+      if (pOp && ancOp) { ancOp.parentNode.insertBefore(pOp, ancOp); pOp.style.display = 'none'; }
+    });
     mountClientRates('crHostOp');
     mountOurRates('orHostOp');
     bar.style.gridTemplateColumns = 'repeat(3, 1fr)';
@@ -1669,7 +1703,36 @@ function logout() {
     .appUrlFromClient();
 }
 
+function helpFold_() {
+  var list = document.querySelectorAll('.help');
+  for (var i = 0; i < list.length; i++) {
+    var h = list[i];
+    if (h.hasAttribute('data-nohide') || h.hasAttribute('data-fold')) continue;
+    if (!String(h.textContent || '').trim()) continue;
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'help-btn';
+    b.textContent = '!';
+    b.title = 'Справка';
+    b.setAttribute('aria-label', 'Справка');
+    b.setAttribute('aria-expanded', 'false');
+    b.onclick = helpToggle_;
+    h.setAttribute('data-fold', '1');
+    h.classList.add('help-fold');
+    h.parentNode.insertBefore(b, h);
+  }
+}
+
+function helpToggle_() {
+  var h = this.nextElementSibling;
+  if (!h) return;
+  var open = h.classList.toggle('help-open');
+  this.classList.toggle('on', open);
+  this.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
 window.onload = function() {
+  helpFold_();
   appUrlLoad();
   var v = '', p = '';
   try { v = localStorage.getItem('exchangeAppUnlocked'); } catch (e) {}
@@ -1680,10 +1743,11 @@ window.onload = function() {
 var NAV_SECTIONS = [
   { id: 'direct',   label: 'Калькулятор',    roles: ['op', 'senior', 'owner'] },
   { id: 'rates',    label: 'Курсы',          roles: ['op', 'senior', 'owner'] },
-  { id: 'withdraw', label: 'Вывод',          roles: ['senior', 'owner'] },
+  { id: 'done',     label: 'Завершённые операции', roles: ['op', 'senior', 'owner'] },
+  { id: 'withdraw', label: 'Вывод',          roles: ['owner'] },
   { id: 'edit',     label: 'Правка',         roles: ['senior', 'owner'] },
-  { id: 'cash2',    label: 'Закрытие кассы', roles: ['senior', 'owner'] },
-  { id: 'review',   label: 'Отзыв',          roles: ['senior', 'owner'] },
+  { id: 'cash2',    label: 'Закрытие кассы', roles: ['op', 'senior', 'owner'] },
+  { id: 'review',   label: 'Отзыв',          roles: ['op', 'senior', 'owner'] },
   { id: 'raif',     label: 'Хвосты',         roles: ['owner'] },
   { id: 'tailsrun', label: 'Провести хвосты', roles: ['owner'] },
   { id: 'adj',      label: 'Бонусы и штрафы', roles: ['owner'] },
@@ -1714,12 +1778,12 @@ function navSync(m) {
 
 function switchTab(m) {
   var ids = { direct: 'modeDirect', reverse: 'modeReverse', rates: 'tabRates', withdraw: 'tabWithdraw', edit: 'tabEdit', cash: 'tabCash', raif: 'tabRaif', review: 'tabReview', zp: 'tabZp' };
-  var allowedOther = role === 'senior' ? ['withdraw', 'edit', 'cash2', 'cash', 'rates', 'review'] : (role === 'owner' ? ['cash2', 'withdraw', 'edit', 'review', 'raif', 'tailsrun', 'adj', 'rbonus', 'feem', 'cmov', 'reopen', 'resolve', 'rates', 'zp'] : ['rates']);
+  var allowedOther = role === 'senior' ? ['edit', 'cash2', 'cash', 'rates', 'review', 'done'] : (role === 'owner' ? ['cash2', 'withdraw', 'edit', 'review', 'raif', 'tailsrun', 'adj', 'rbonus', 'feem', 'cmov', 'reopen', 'resolve', 'rates', 'zp', 'done'] : ['rates', 'cash2', 'done', 'review']);
   if (m !== 'direct' && m !== 'reverse' && allowedOther.indexOf(m) === -1) m = 'direct';
   for (var k in ids) { var te = document.getElementById(ids[k]); if (te) te.classList.toggle('active', m === k); }
   navSync(m);
   document.getElementById('calcPanel').style.display = (m === 'direct' || m === 'reverse') ? 'block' : 'none';
-  ['rates', 'withdraw', 'edit', 'cash2', 'cash', 'raif', 'tailsrun', 'adj', 'rbonus', 'feem', 'cmov', 'reopen', 'resolve', 'review', 'zp'].forEach(function (p) {
+  ['rates', 'withdraw', 'edit', 'cash2', 'cash', 'raif', 'tailsrun', 'adj', 'rbonus', 'feem', 'cmov', 'reopen', 'resolve', 'review', 'zp', 'done'].forEach(function (p) {
     var el = document.getElementById(p === 'withdraw' ? 'withdrawPanel' : p + 'Panel');
     if (el) el.style.display = m === p ? 'block' : 'none';
   });
@@ -1738,6 +1802,7 @@ function switchTab(m) {
   if (m === 'review') { loadReview(); return; }
   if (m === 'zp') { loadZp(); return; }
   if (m === 'resolve') { loadResolve(); return; }
+  if (m === 'done') { doneInit(); return; }
 
   mode = m;
   document.getElementById('labelSumFrom').innerText = m === 'direct' ? 'Сумма' : 'Сумма (посчитается)';
@@ -2046,8 +2111,10 @@ function selfDongsOurs_(calc) {
 var SELF_COURIERS_CLI = ['Сухарев', 'Сухарь'];
 function selfIsCourier_(c) { return SELF_COURIERS_CLI.indexOf(String(c || '').trim()) >= 0; }
 function selfNeed_(calc) {
+  var usd = !!calc && calc.valFrom === 'USD' && calc.formFrom === 'нал' && calc.valTo === 'VND' && !selfDongsOurs_(calc);
   return { rub: !!calc && calc.valFrom === 'RUB' && calc.formFrom === 'безнал' && !selfDongsOurs_(calc),
-           vnd: !!calc && calc.valTo === 'VND' && !selfDongsOurs_(calc) };
+           vnd: !!calc && calc.valTo === 'VND' && !selfDongsOurs_(calc) && !usd,
+           usd: usd };
 }
 function selfEnsureOption_(sel, v) {
   for (var i = 0; i < sel.options.length; i++) if (sel.options[i].value === v) return;
@@ -2085,7 +2152,7 @@ function selfSync(calc) {
   var need = selfNeed_(calc);
   var modeBox = document.getElementById('nhModeBox');
   if (modeBox && selfIsCourier_(who)) modeBox.style.display = (!calc || selfPartnerPair_(calc)) ? 'block' : 'none';
-  if (on && !calc.pairs && !need.rub && !need.vnd) on = false;
+  if (on && !calc.pairs && !need.rub && !need.vnd && !need.usd) on = false;
   if (!on) {
     card.style.display = 'none';
     if (rubCard && rubCard.getAttribute('data-self-hidden')) { rubCard.removeAttribute('data-self-hidden'); rubCard.style.display = 'block'; }
@@ -2107,6 +2174,21 @@ function selfHint() {
   if (!calc) { box.innerHTML = ''; return; }
   if (calc.pairs) { box.innerHTML = '<span style="color:#990000;">Операции партнёра вносятся одной парой валют: сделайте обмены по отдельности.</span>'; return; }
   var need = selfNeed_(calc);
+  if (need.usd) {
+    var via = document.getElementById('viaPartner'), st = document.getElementById('settleCur');
+    var pr = parseNum((document.getElementById('partnerAmount') || {}).value || '');
+    var gv = parseNum((document.getElementById('givenAmount') || {}).value || '');
+    var given = gv > 0 ? gv : Number(calc.sumTo);
+    if (via && via.checked && st && st.value === 'VND нал' && pr > 0 && Number(calc.sumFrom) > 0 && given > 0) {
+      var incVnd = pr * Number(calc.sumFrom) - given;
+      var bb = Number((pmHint && pmHint.usdtVnd) || 0);
+      box.innerHTML = 'Курс USDT-VND вписывать не нужно. Доход в донгах: ' + fmtVnd(Number(calc.sumFrom)) + ' $ × ' + fmtVnd(pr) + ' − ' + fmtVnd(given) + ' = <b>' + fmtVnd(incVnd) + ' ₫</b>' +
+        (bb > 0 ? '. В USDT по курсу Bybit ' + fmtVnd(bb) + ': ≈ <b>' + (Math.floor(incVnd / bb * 10000) / 10000) + ' USDT</b>' : '. В USDT калькулятор переведёт по курсу Bybit на момент операции');
+    } else {
+      box.innerHTML = 'Доллары клиента остаются у партнёра: отметьте «Через партнёра», выберите «VND нал» и впишите его курс в донгах за 1 USD. Курс USDT-VND не нужен.';
+    }
+    return;
+  }
   if (need.vnd && calc.formFrom === 'нал' && (calc.valFrom === 'USD' || calc.valFrom === 'EUR' || calc.valFrom === 'RUB')) {
     box.innerHTML = calc.valFrom === 'USD'
       ? 'Доллары клиента остаются у партнёра: отметьте «Через партнёра», выберите «VND нал» и впишите сумму в донгах по его курсу.'
@@ -2769,7 +2851,7 @@ function runCalc(payload) {
       document.getElementById('btnConfirm').style.display = 'block';
   if (typeof doAddBoxSync==='function') doAddBoxSync();
       if (res.rubOut && res.rubOut.priceRate) {
-        document.getElementById('calcResult').innerHTML += '<div style="text-align:center;color:#888;">Цена рублей для клиента: USDT-RUB Рапиры ' + fmtRate(res.rubOut.priceRate) + '</div>' +
+        document.getElementById('calcResult').innerHTML += '<div style="text-align:center;color:#888;">Рубли в цене клиента: ' + fmtRate(res.rubOut.priceRate) + ' ₽ за USDT (' + (res.rubOut.mode === 'card' ? 'своя карта, Рапира' : (res.rubOut.mode === 'parts' ? 'средний по траншам' : 'курс партнёра')) + ')</div>' +
           (res.rubOut.warn ? '<div class="stale-warn">⚠ ' + escHtml(res.rubOut.warn) + '</div>' : '');
       }
       if (res.rubOut && res.rubOut.need) roOpen();
@@ -2975,6 +3057,7 @@ function givenFill() {
   givenHint();
 }
 function givenHint() {
+  selfHint();
   var el = document.getElementById('givenHintText'), v = parseNum(document.getElementById('givenAmount').value);
   if (document.getElementById('givenAmount').value === '' || isNaN(v)) { el.innerText = ''; return; }
   var p = Math.pow(10, decFor(givenCur));
@@ -3123,6 +3206,7 @@ function onAmountInput() {
   } else {
     hint.innerText = '';
   }
+  selfHint();
 }
 
 var rubSource = '';
@@ -4009,6 +4093,15 @@ var wdPendingList = [];
 
 function fmtVnd(x) { return Number(x).toLocaleString('ru-RU', { maximumFractionDigits: 0 }); }
 
+function wdUsdtText(n) {
+  var r = Math.round(Number(n) * 10000) / 10000;
+  return (r % 1 === 0 ? fmtVnd(r) : String(r).replace('.', ',')) + ' USDT';
+}
+function wdUsdAsk(sum, nums) {
+  return '✨ Запросить у Юли <b>' + wdUsdtText(sum) + '</b> — наличные доллары остались в кассе' +
+    (nums && nums.length ? ' (' + (nums.length === 1 ? 'операция ' : 'операции ') + escHtml(nums.join(', ')) + ')' : '');
+}
+
 function loadWithdraw() {
   gsRun()
     .withSuccessHandler(function (res) {
@@ -4039,6 +4132,7 @@ function renderWithdraw(res) {
       + '<b>Вывод ' + escHtml(b.id) + '</b> от ' + escHtml(b.created)
       + (manyCities && b.cities && b.cities.length ? ' · ' + escHtml(b.cities.join(', ')) : '') + '<br>'
       + 'Нужно вывести: <b>' + fmtVnd(b.total) + ' VND</b> (операции: ' + ((b.opNums && b.opNums.length ? b.opNums : ['номера не указаны']) || []).join(', ') + ')'
+      + (b.usdCash > 0 ? '<div class="wd-gold-box">' + wdUsdAsk(b.usdCash, b.usdOps) + '</div>' : '')
       + '<label>Дата вывода</label><div id="wdCal_' + i + '"></div>'
       + '<label>Курс вывода (VND за 1 USDT)</label>'
       + '<input type="text" inputmode="decimal" autocomplete="off" id="wdRate_' + i + '" oninput="fmtInput(this, 2)">'
@@ -4053,10 +4147,12 @@ function renderWithdraw(res) {
   (res.oldNums || []).forEach(function (n) { oldSet[n] = true; });
   var html = '', oldHtml = '';
   wdOps.forEach(function (o, i) {
-    var row = '<label class="wd-op" style="margin:0;color:inherit;font-size:inherit;">'
+    var gold = o.usdCash > 0;
+    var row = '<label class="wd-op' + (gold ? ' wd-gold' : '') + '" style="margin:0;color:inherit;font-size:inherit;">'
       + '<input type="checkbox" id="wdChk_' + i + '" onchange="wdRecalc()">'
       + '<span class="wd-main">' + escHtml(o.give) + ' → ' + escHtml(o.get)
-      + '<div class="wd-sub">' + escHtml(o.time) + ', операция ' + escHtml(o.opNum) + (manyCities && o.city ? ' · ' + escHtml(o.city) : '') + '</div></span>'
+      + '<div class="wd-sub">' + escHtml(o.time) + ', операция ' + escHtml(o.opNum) + (manyCities && o.city ? ' · ' + escHtml(o.city) : '') + '</div>'
+      + (gold ? '<span class="wd-gold-note">✨ Запросить у Юли ' + wdUsdtText(o.usdCash) + '</span>' : '') + '</span>'
       + '<span class="wd-net ' + (o.net < 0 ? 'neg' : '') + '">' + (o.net > 0 ? '+' : '') + fmtVnd(o.net) + '</span>'
       + '</label>';
     if (oldSet[o.opNum]) oldHtml += row; else html += row;
@@ -4086,15 +4182,21 @@ function wdSelectedNums() {
 }
 
 function wdRecalc() {
-  var total = 0, cnt = 0;
-  wdOps.forEach(function (o, i) { var c = document.getElementById('wdChk_' + i); if (c && c.checked) { total += o.net; cnt++; } });
+  var total = 0, cnt = 0, usd = 0, usdNums = [];
+  wdOps.forEach(function (o, i) {
+    var c = document.getElementById('wdChk_' + i);
+    if (!c || !c.checked) return;
+    total += o.net; cnt++;
+    if (o.usdCash > 0) { usd += o.usdCash; usdNums.push(o.opNum); }
+  });
   var box = document.getElementById('wdTotal');
   if (!cnt) { box.style.display = 'none'; return; }
   box.style.display = 'block';
-  box.innerHTML = total > 0
+  box.innerHTML = (total > 0
     ? 'К выводу: <b>' + fmtVnd(total) + ' VND</b> (операций: ' + cnt + ')'
     : 'Выводить нечего: в кассе уже на <b>' + fmtVnd(-total) + ' VND</b> больше (операций: ' + cnt + ')'
-      + '<div style="font-weight:normal;font-size:13px;margin-top:6px;">Всё равно зафиксируйте и впишите курс: без него доход по этим операциям не посчитается.</div>';
+      + '<div style="font-weight:normal;font-size:13px;margin-top:6px;">Всё равно зафиксируйте и впишите курс: без него доход по этим операциям не посчитается.</div>')
+    + (usd > 0 ? '<div class="wd-gold-box">' + wdUsdAsk(usd, usdNums) + '</div>' : '');
 }
 
 function wdCreate() {
@@ -4723,7 +4825,7 @@ function cl2CloseLabel() { return cl2State && cl2State.tailsStale ? 'Перес�
 function cl2Fid(i, name) { return 'cl2_' + i + '_' + name; }
 function cl2IsOwner() { return role === 'owner'; }
 var cl2ForceArm = false, cl2ForceToken = '';
-function cl2Pin() { return cl2IsOwner() ? ownerPin : seniorPin; }
+function cl2Pin() { return cl2IsOwner() ? ownerPin : (seniorPin || ratesPin); }
 function cl2Num(id) { var e = document.getElementById(id); return e ? e.value : ''; }
 
 function cl2CityFields(i, city, closed) {
@@ -4983,11 +5085,11 @@ function cl2Row(r, i) {
     lines.push(r.usdExpected !== undefined
       ? 'Доллары: должно быть ' + fmtMoney(r.usdExpected, 'USD') + ', вписано ' + fmtMoney(r.usd, 'USD') + ', разница <b>' +
         cl2Signed(r.usd - r.usdExpected, function (n) { return fmtMoney(n, 'USD'); }) + ' USD</b>'
-      : '<b>Доллары не сходятся</b> с операциями: вписано ' + r.usd + ' USD. Расчёт видит только владелец.');
+      : '<b>Доллары не сходятся</b> с операциями: вписано ' + r.usd + ' USD' + (r.usdHint ? ' — ' + escHtml(r.usdHint) : '') + '. Точную сумму видит только владелец.');
   }
   if (r.first) lines.push('Закрытых дней по этому городу ещё нет: сверка с прошлым итогом пропускается.');
   if (!r.hasOps) lines.push('Операций за день нет.');
-  if (r.pendingWd && r.pendingWd.length) lines.push('Не вписан курс вывода донгов: операций ' + r.pendingWd.length + '.');
+  if (r.pendingWd && r.pendingWd.length) lines.push('Не вписан курс вывода донгов: операций ' + r.pendingWd.length + '. Вывод делает казначей: закрыть кассу можно после того, как он выведет донги и впишет курс.');
   if ((!r.vndOk || (r.usdChecked && !r.usdOk)) && !miss.length) {
     (r.hints || []).forEach(function (h) { lines.push(escHtml(h)); });
   }
@@ -5009,8 +5111,8 @@ function cl2RenderRaif(r) {
   if (!r || r.raifChecked === undefined) return '';
   if (r.raifNoFact) return '<div class="error">Впишите фактическую сумму рублей на Райфе: без неё кассу закрыть нельзя.</div>';
   if (r.raifOk) return '<div style="padding:6px 0;">Райф сходится: ' + (r.raifFact || 0) + ' RUB.</div>';
-  return '<div class="error">Райф не сходится: вписано ' + (r.raifFact || 0) + ' RUB. ' +
-    'Расчёт видит только владелец. Пересчитайте остаток на карте и проверьте, все ли переводы внесены.</div>';
+  return '<div class="error">Райф не сходится: вписано ' + (r.raifFact || 0) + ' RUB' + (r.raifHint ? ' — ' + escHtml(r.raifHint) : '') + '. ' +
+    'Точную сумму видит только владелец. Пересчитайте остаток на карте и проверьте, все ли переводы внесены.</div>';
 }
 
 function cl2RenderCrypto(cr) {
@@ -5033,8 +5135,8 @@ function cl2RenderCrypto(cr) {
     return '<div style="padding:6px 0;">Крипта сходится: ' + usdt4(cr.fact) + ' USDT.' + selfTxt + '</div>';
   }
   var hints = (cr.hints || []).map(function (h) { return '<li style="margin-bottom:4px;">' + escHtml(h) + '</li>'; }).join('');
-  return '<div class="error">Крипта не сходится: вписано ' + usdt4(cr.fact) + ' USDT. ' +
-    'Расчёт видит только владелец.</div>' +
+  return '<div class="error">Крипта не сходится: вписано ' + usdt4(cr.fact) + ' USDT' + (cr.diffHint ? ' — ' + escHtml(cr.diffHint) : '') + '. ' +
+    'Точную сумму видит только владелец.</div>' +
     (hints ? '<div class="help"><b>Что перепроверить.</b><ul style="margin:6px 0 0 18px;padding:0;">' + hints + '</ul></div>' : '');
 }
 
@@ -5166,7 +5268,7 @@ function cl2Resolve() {
       btnSet('btnCl2Resolve', 'Нет связи. Повторить', 'fail', false, 'Разрешить расхождение', 5000);
       msg.innerHTML = '<div class="error">Ошибка связи: ' + escHtml(errText(err)) + '</div>';
     })
-    .cryptoResolveRangeFromClient(seniorPin, rpin, cl2Inputs(), reason);
+    .cryptoResolveRangeFromClient(cl2Pin(), rpin, cl2Inputs(), reason);
 }
 
 function loadResolve() {
@@ -5220,7 +5322,7 @@ function resolvePinSave() {
         return;
       }
       if (el) el.value = '';
-      msg.innerHTML = '<div class="tl-done">Код выдан. Передайте его старшему — он сгорит после первого использования.</div>';
+      msg.innerHTML = '<div class="tl-done">Код выдан. Передайте его оператору, который закрывает кассу, — код сгорит после первого использования.</div>';
       loadResolve();
     })
     .withFailureHandler(function (err) {
@@ -5633,7 +5735,7 @@ function clCryptoCheck() {
         return;
       }
       var hints = (res.hints || []).map(function (h) { return '<li style="margin-bottom:6px;">' + escHtml(h) + '</li>'; }).join('');
-      out.innerHTML = '<div class="error">Не сошлось: у вас ' + usdt4(res.fact) + ' USDT. Расчёт видит только владелец.</div>' +
+      out.innerHTML = '<div class="error">Не сошлось: у вас ' + usdt4(res.fact) + ' USDT' + (res.diffHint ? ' — ' + escHtml(res.diffHint) : '') + '. Точную сумму видит только владелец.</div>' +
         '<div class="help"><b>Что перепроверить.</b><ul style="margin:8px 0 0 18px;padding:0;">' + hints + '</ul></div>';
       document.getElementById('clCryptoResolveBox').style.display = 'block';
       document.getElementById('btnClSend').style.display = 'none';
@@ -5718,8 +5820,8 @@ function clInit() {
           'Физическая касса: ' + fmtVnd(res.prevPhys) + ' → ' + fmtVnd(res.phys) + ' VND (<b>' + signedVnd(res.physChange) + '</b>)<br>' +
           'Онлайн-касса: ' + fmtVnd(res.prevOnline) + ' → ' + fmtVnd(res.online) + ' VND (<b>' + signedVnd(res.onlineChange) + '</b>)</div>';
       }
-      if (res.usdChecked) o += '<div class="tl-tot" style="margin-top:8px;">Доллары в физе: вписано <b>' + fmtMoney(res.usd, 'USD') + ' USD</b> — ' + (res.usdOk ? 'сходится с операциями' : '<span style="color:#c00;">с операциями не сходится</span>') + '</div>';
-      if (res.raifHas) o += '<div class="tl-tot" style="margin-top:8px;">Рубли на Райфе: ' + (res.raifChecked ? 'вписано <b>' + fmtRub2(res.raifFact || 0) + ' RUB</b>' + (res.raifOk ? ' — сходится' : ' — <span style="color:#c00;">не сходится</span>') : 'факт не вписан') + (res.raifSameDay ? '<br><span style="color:#666;font-size:13px;">Райф уже сверили при закрытии первого города, повторное пополнение не учитывается</span>' : '') + '</div>';
+      if (res.usdChecked) o += '<div class="tl-tot" style="margin-top:8px;">Доллары в физе: вписано <b>' + fmtMoney(res.usd, 'USD') + ' USD</b> — ' + (res.usdOk ? 'сходится с операциями' : '<span style="color:#c00;">с операциями не сходится' + (res.usdHint ? ': ' + escHtml(res.usdHint) : '') + '</span>') + '</div>';
+      if (res.raifHas) o += '<div class="tl-tot" style="margin-top:8px;">Рубли на Райфе: ' + (res.raifChecked ? 'вписано <b>' + fmtRub2(res.raifFact || 0) + ' RUB</b>' + (res.raifOk ? ' — сходится' : ' — <span style="color:#c00;">не сходится' + (res.raifHint ? ': ' + escHtml(res.raifHint) : '') + '</span>') : 'факт не вписан') + (res.raifSameDay ? '<br><span style="color:#666;font-size:13px;">Райф уже сверили при закрытии первого города, повторное пополнение не учитывается</span>' : '') + '</div>';
       var cr = res.crypto || {};
       if (cr.checked) {
         if (cr.ok) {
@@ -5727,7 +5829,7 @@ function clInit() {
             (cr.resolved ? ' (расхождение подтверждено ранее)' : '') + '</div>';
         } else {
           o += '<div class="error" style="margin-top:8px;"><b>Крипта не сходится:</b> факт ' +
-            usdt4(cr.fact) + ' USDT. Расчёт видит только владелец. Пока не сойдётся, кассу закрыть нельзя.</div>';
+            usdt4(cr.fact) + ' USDT' + (cr.diffHint ? ' — ' + escHtml(cr.diffHint) : '') + '. Точную сумму видит только владелец. Пока не сойдётся, кассу закрыть нельзя.</div>';
           (cr.hints || []).forEach(function (h) {
             o += '<div style="color:#b45f06;font-size:13px;margin-top:5px;">• ' + escHtml(h) + '</div>';
           });
@@ -5756,7 +5858,7 @@ function clInit() {
         o += '<div class="error" style="margin-top:10px;"><b>Нельзя закрыть кассу: ' + pend.length +
           ' опера' + (pend.length === 1 ? 'ция' : 'ций') + ' без курса вывода донгов.</b><br>' + names +
           (pend.length > 12 ? ' …' : '') + '<br>К выводу по ним (обратные обмены вычтены): <b>' + fmtVnd(res.pendingWdSum || 0) + ' VND</b>.<br>' +
-          'Откройте «Выводы», выведите эти операции и впишите курс. Обратные обмены (приняли донги) ' +
+          'Вывод делает казначей: когда он выведет эти операции и впишет курс, закройте кассу. Обратные обмены (приняли донги) ' +
           'тоже закройте курсом, даже если выводить нечего.</div>';
       }
       clState.tailsStale = !!res.tailsStale;
@@ -6611,6 +6713,99 @@ function cmovDateValue() {
   if (!e) return '';
   if (!e.value) e.value = dayKeyLocal(new Date());
   return e.value;
+}
+
+var doneOps = [];
+var DONE_BTN = 'Показать операции за выбранный день';
+function doneDateValue() {
+  var e = document.getElementById('doneDate');
+  if (!e) return '';
+  if (!e.value) e.value = dayKeyLocal(new Date());
+  return e.value;
+}
+function doneInit() { doneDateValue(); }
+function doneReset() {
+  doneOps = [];
+  var l = document.getElementById('doneList'), m = document.getElementById('doneMsg');
+  if (l) l.innerHTML = '';
+  if (m) m.innerHTML = '';
+}
+function doneLoad() {
+  var msg = document.getElementById('doneMsg');
+  if (!msg) return;
+  doneReset();
+  btnSet('btnDone', 'Загружаю...', 'busy', true);
+  gsRun()
+    .withSuccessHandler(function (res) {
+      try {
+        if (!res) { btnSet('btnDone', 'Сервер не ответил. Повторить', 'fail', false, DONE_BTN, 5000); return; }
+        if (res.error) {
+          btnSet('btnDone', 'Не получилось. Повторить', 'fail', false, DONE_BTN, 5000);
+          msg.innerHTML = '<div class="error">' + escHtml(res.error) + '</div>';
+          return;
+        }
+        doneOps = res.ops || [];
+        document.getElementById('doneList').innerHTML = doneRender(res);
+        btnSet('btnDone', '✓ Операций: ' + doneOps.length, 'done', false, DONE_BTN, 2500);
+      } catch (e) {
+        btnSet('btnDone', 'Не получилось. Повторить', 'fail', false, DONE_BTN, 5000);
+        msg.innerHTML = '<div class="error">Не удалось показать операции: ' + escHtml(String(e && e.message || e)) + '</div>';
+      }
+    })
+    .withFailureHandler(function (err) {
+      btnSet('btnDone', 'Нет связи. Повторить', 'fail', false, DONE_BTN, 5000);
+      msg.innerHTML = '<div class="error">Ошибка связи: ' + escHtml(errText(err)) + '</div>';
+    })
+    .doneOpsDayFromClient(appPin(), doneDateValue());
+}
+function doneSide(sum, form, cur) {
+  var t = [sum, form, cur].filter(function (x) { return x; }).join(' ');
+  return t ? escHtml(t) : '—';
+}
+var DONE_CHAT_ORDER = ['Заявки Дананг', 'Заявки Нячанг', 'Онлайн-заявки', 'Другие'];
+function doneOpHtml(o, i) {
+  var tag = '';
+  if (o.wd) {
+    var c = o.wd.indexOf('ждёт') >= 0 ? '#b45f06' : '#2e7d32';
+    tag = ' <span style="font-size:12px;color:' + c + ';">· ' + escHtml(o.wd) + '</span>';
+  }
+  return '<div style="border:1px solid #ddd;border-radius:8px;margin-bottom:6px;background:#fff;">' +
+    '<div onclick="doneToggle(' + i + ')" style="padding:10px;cursor:pointer;line-height:1.5;">' +
+    '<b>' + escHtml(o.num) + '</b>' + tag + '<br>' +
+    '<span style="color:#888;">Получили:</span> ' + doneSide(o.inSum, o.inForm, o.inCur) + '<br>' +
+    '<span style="color:#888;">Выдали:</span> ' + doneSide(o.outSum, o.outForm, o.outCur) +
+    '</div><div id="doneFull_' + i + '" style="display:none;padding:0 10px 10px;border-top:1px solid #eee;"></div></div>';
+}
+function doneRender(res) {
+  var ops = res.ops || [];
+  if (!ops.length) return '<div style="margin-top:10px;color:#666;">За ' + escHtml(res.dateLabel || '') + ' операций нет.</div>';
+  var by = {};
+  ops.forEach(function (o, i) { var c = o.chat || 'Другие'; (by[c] = by[c] || []).push(i); });
+  var order = DONE_CHAT_ORDER.concat(Object.keys(by).filter(function (c) { return DONE_CHAT_ORDER.indexOf(c) < 0; }));
+  var out = '<div style="font-size:13px;color:#666;margin:10px 0 6px;">' + escHtml(res.dateLabel || '') + ' — операций: ' + ops.length + '</div>';
+  order.forEach(function (c) {
+    if (!by[c]) return;
+    out += '<div style="font-weight:bold;margin:14px 0 6px;">' + escHtml(c) + ' — ' + by[c].length + '</div>' +
+      by[c].map(function (i) { return doneOpHtml(ops[i], i); }).join('');
+  });
+  return out;
+}
+function doneToggle(i) {
+  var el = document.getElementById('doneFull_' + i);
+  if (!el || !doneOps[i]) return;
+  if (el.style.display === 'block') { el.style.display = 'none'; return; }
+  if (!el.innerHTML) el.innerHTML = doneCard(doneOps[i]);
+  el.style.display = 'block';
+}
+function doneCard(o) {
+  var g = o.groups || [];
+  if (!g.length) return '<div style="color:#666;margin-top:8px;">По операции больше ничего не внесено</div>';
+  return g.map(function (b) {
+    return '<div style="font-weight:bold;margin:10px 0 4px;">' + escHtml(b.t) + '</div>' +
+      (b.f || []).map(function (x) {
+        return '<div style="font-size:14px;line-height:1.5;"><span style="color:#888;">' + escHtml(x.l) + ':</span> ' + escHtml(x.v) + '</div>';
+      }).join('');
+  }).join('');
 }
 
 function loadCryptoMoves() {
