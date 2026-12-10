@@ -115,11 +115,19 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   var GETS = {
     clientRatesViewFromClient: function () { return ['/rates/client/view', undefined, 'GET']; }
   };
-  function crmFetch(path, body, method, ok, fail, user) {
+  function rawFetch(path, body, method) {
     var url = String(window.CRM_CONFIG.url || '').replace(/\/+$/, '') + path;
     var opts = { method: method || 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': initData() } };
     if (opts.method === 'POST') opts.body = JSON.stringify(body === undefined ? {} : body);
-    fetch(url, opts).then(function (res) {
+    return fetch(url, opts);
+  }
+  var PRE = {};
+  if (initData()) PRE['/auth/login'] = rawFetch('/auth/login', {}, 'POST');
+  function crmFetch(path, body, method, ok, fail, user) {
+    var pre = PRE[path];
+    var bodyEmpty = body === undefined || (body && typeof body === 'object' && !Object.keys(body).length);
+    if (pre && bodyEmpty && (method || 'POST') === 'POST') delete PRE[path]; else pre = null;
+    (pre || rawFetch(path, body, method)).then(function (res) {
       return res.text().then(function (t) {
         var data = null;
         if (t) { try { data = JSON.parse(t); } catch (e) { data = null; } }
