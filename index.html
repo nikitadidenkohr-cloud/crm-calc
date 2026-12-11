@@ -380,6 +380,13 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   function dlMedia(m) {
     return { voice: '🎤 голосовое', photo: '🖼 фото', video: '🎬 видео', video_note: '📹 кружок', document: '📎 файл', sticker: '😀 стикер' }[m] || ('📎 ' + m);
   }
+  function dlFmtAmount(v) {
+    v = String(v === null || v === undefined ? '' : v);
+    if (!v) return '';
+    var p = v.split('.');
+    p[0] = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, '\u00A0');
+    return p.length > 1 ? p[0] + ',' + p[1] : p[0];
+  }
   function dlWaitBadge(d) {
     if (d.waitMin === null || d.waitMin === undefined) return '';
     var col = d.overdue ? 'background:#ffebee;color:#c62828;' : 'background:#fff8e1;color:#8d6e00;';
@@ -413,7 +420,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
             '<div style="display:flex;justify-content:space-between;font-size:12px;color:#888;"><span>' + opsEsc(d.number) +
             (d.city === 'Нячанг' ? ' · Нячанг' : '') + '</span><span>' + opsEsc(d.lastAt) + '</span></div>' +
             '<div style="font-size:15px;">' + dlClientLine(d) + dlWaitBadge(d) + '</div>' +
-            (d.amount ? '<div style="font-size:13px;color:#555;">' + (d.direction === 'receive' ? 'Получает ' : 'Отдаёт ') + opsEsc(d.amount) + ' ' + opsEsc(d.currency) + '</div>' : '') +
+            (d.amount ? '<div style="font-size:13px;color:#555;">' + (d.direction === 'receive' ? 'Получает ' : 'Отдаёт ') + opsEsc(dlFmtAmount(d.amount)) + ' ' + opsEsc(d.currency) + '</div>' : '') +
             (d.last ? '<div style="font-size:13px;color:#777;margin-top:2px;">' + (d.lastDir === 'in' ? '← ' : '→ ') + opsEsc(d.last) + '</div>' : '') +
             (d.operator ? '<div style="font-size:12px;color:#999;margin-top:2px;">Ведёт: ' + opsEsc(d.operator) + '</div>' : '') +
             '</div>';
@@ -437,7 +444,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       lols = '<div style="font-size:12px;color:#2e7d32;margin:4px 0;">LOLS: чисто (' + opsEsc(cl.lolsAt) + ')' + (cl.verified ? ' · верифицирован' : '') + '</div>';
     }
     var svRows = [['Город', sv.city], ['Направление', sv.direction === 'give' ? 'клиент называет сумму, которую отдаёт' : (sv.direction === 'receive' ? 'клиент называет сумму, которую хочет получить' : '')],
-      ['Сумма', sv.amount ? sv.amount + ' ' + sv.currency : ''], ['Как написал клиент', sv.amountRaw], ['Форма получения', DL_PAYOUT[sv.payout] || ''], ['Адрес', sv.address]]
+      ['Сумма', sv.amount ? dlFmtAmount(sv.amount) + ' ' + sv.currency : ''], ['Как написал клиент', sv.amountRaw], ['Форма получения', DL_PAYOUT[sv.payout] || ''], ['Адрес', sv.address]]
       .filter(function (r) { return r[1]; })
       .map(function (r) { return '<div style="font-size:13px;"><span style="color:#777;">' + r[0] + ':</span> ' + opsEsc(r[1]) + '</div>'; }).join('');
     if (sv.step && sv.step !== 'done') svRows += '<div style="font-size:12px;color:#8d6e00;">Опрос не завершён (шаг: ' + opsEsc(sv.step) + ')</div>';
@@ -580,7 +587,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
             return '<div onclick="crmApp.openDeal(\'' + opsEsc(d.id) + '\')" style="border:1px solid #e1e4e8;border-left:4px solid ' + opsEsc(d.color || '#ccc') +
               ';border-radius:8px;background:#fff;padding:8px 10px;margin:8px 0;cursor:pointer;">' +
               '<div style="display:flex;justify-content:space-between;font-size:12px;color:#888;"><span>' + opsEsc(d.number) + (d.city === 'Нячанг' ? ' · Нячанг' : '') + '</span><span>' + opsEsc(d.at) + '</span></div>' +
-              '<div style="font-size:14px;">' + opsEsc(d.status) + (d.amount ? ' · ' + opsEsc(d.amount) + ' ' + opsEsc(d.currency) : '') + '</div></div>';
+              '<div style="font-size:14px;">' + opsEsc(d.status) + (d.amount ? ' · ' + opsEsc(dlFmtAmount(d.amount)) + ' ' + opsEsc(d.currency) : '') + '</div></div>';
           }).join('') || '<div class="help">Сделок ещё нет</div>');
       }, function (e) { if (box) box.innerHTML = '<div class="help">Не получилось: ' + opsEsc(String((e && e.message) || e)) + '</div>'; });
     }
