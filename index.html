@@ -536,6 +536,70 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   var DEALS_PANEL = '<div class="card"><h3>Сделки</h3>' +
     '<div class="help">Клиенты, которые пишут на аккаунт обменника. Нажмите на сделку — откроется карточка с перепиской и заявкой.</div>' +
     '<div id="crmDlFeed"></div><div id="crmDlCard" style="display:none;"></div></div>';
+  var RP_CATALOG = [
+    ['welcome', 'Приветствие новому клиенту', 'первое сообщение, дальше вопросы опроса'],
+    ['welcome_returning', 'Приветствие повторному клиенту', ''],
+    ['night', 'Ночью, вне рабочих часов', 'добавляется после приветствия'],
+    ['q_city', 'Вопрос: город', 'кнопки Дананг / Нячанг'],
+    ['q_direction', 'Вопрос: какую сумму назовёт', 'кнопки «отдаю» / «хочу получить»'],
+    ['q_amount_give', 'Вопрос: сумма, которую отдаёт', ''],
+    ['q_amount_receive', 'Вопрос: сумма, которую хочет получить', ''],
+    ['q_currency_give', 'Вопрос: валюта, в которой отдаёт', 'кнопки валют'],
+    ['q_currency_receive', 'Вопрос: валюта, в которой получить', 'кнопки валют'],
+    ['q_payout', 'Вопрос: как получить деньги', 'перевод / банкомат / курьер'],
+    ['q_address', 'Вопрос: адрес доставки', 'если выбран курьер'],
+    ['thanks', 'Опрос завершён', ''],
+    ['voice', 'Пришло голосовое', ''],
+    ['manager_called', 'Нажал «Позвать менеджера»', ''],
+    ['currency_other', 'Выбрал «моей валюты нет в списке»', ''],
+    ['giveup', 'Опрос прекращён — ответ не разобрали', ''],
+    ['returning', 'Старое приветствие повторного', 'после обновления бота не используется']
+  ];
+  function rpMsg(key, text, bad) { var m = opsEl('crmRpMsg_' + key); if (m) { m.style.color = bad ? '#c62828' : '#2e7d32'; m.textContent = text || ''; } }
+  function rpRow(key, title, hint, text) {
+    return '<div style="padding:10px 0;border-bottom:1px solid #eee;">' +
+      '<div style="font-size:14px;"><b>' + opsEsc(title) + '</b>' + (hint ? ' <span style="font-size:12px;color:#888;">· ' + opsEsc(hint) + '</span>' : '') + '</div>' +
+      '<textarea id="crmRpText_' + opsEsc(key) + '" rows="2" style="width:100%;box-sizing:border-box;margin-top:6px;padding:8px;border:1px solid #ccc;border-radius:8px;font:inherit;resize:vertical;">' + opsEsc(text) + '</textarea>' +
+      '<button type="button" style="width:auto;margin:4px 0 0;padding:6px 12px;background:#eee;color:#333;" onclick="crmReplies.save(\'' + opsEsc(key) + '\')">Сохранить</button>' +
+      '<div id="crmRpMsg_' + opsEsc(key) + '" style="font-size:13px;margin-top:4px;"></div></div>';
+  }
+  window.crmReplies = {
+    load: function () {
+      var box = opsEl('crmRpList');
+      if (box) box.innerHTML = '<div class="help">Загружаю…</div>';
+      crmFetch('/access/replies', {}, 'POST', function (res) {
+        if (!box) return;
+        if (res && res.error) { box.innerHTML = '<div class="help">' + opsEsc(res.error) + '</div>'; return; }
+        var rep = (res && res.replies) || {};
+        var known = {};
+        var html = RP_CATALOG.filter(function (c) { return Object.prototype.hasOwnProperty.call(rep, c[0]); }).map(function (c) {
+          known[c[0]] = true;
+          return rpRow(c[0], c[1], c[2], String(rep[c[0]] === null || rep[c[0]] === undefined ? '' : rep[c[0]]));
+        }).join('');
+        html += Object.keys(rep).filter(function (k) { return !known[k]; }).sort().map(function (k) {
+          return rpRow(k, k, 'ключ вне списка', String(rep[k] === null || rep[k] === undefined ? '' : rep[k]));
+        }).join('');
+        box.innerHTML = html || '<div class="help">Автоответов нет</div>';
+        var lg = opsEl('crmRpLog');
+        var log = (res && res.log) || [];
+        if (lg) lg.innerHTML = log.length ? '<div style="font-size:12px;color:#777;margin-top:10px;">Последние изменения:</div>' + log.map(function (l) {
+          return '<div style="font-size:12px;color:#555;">' + opsEsc(l.at) + ' — ' + opsEsc(l.key) + (l.who ? ' · ' + opsEsc(l.who) : '') + '</div>';
+        }).join('') : '';
+      }, function (e) { if (box) box.innerHTML = '<div class="help">Не получилось: ' + opsEsc(String((e && e.message) || e)) + '</div>'; });
+    },
+    save: function (key) {
+      var ta = opsEl('crmRpText_' + key);
+      if (!ta) return;
+      rpMsg(key, 'Сохраняю…');
+      crmFetch('/access/replies/save', { key: key, text: ta.value }, 'POST', function (res) {
+        if (res && res.error) { rpMsg(key, res.error, true); return; }
+        rpMsg(key, res && res.already ? 'Без изменений' : 'Сохранено — бот подхватит в течение минуты');
+      }, function (e) { rpMsg(key, 'Не получилось: ' + String((e && e.message) || e), true); });
+    }
+  };
+  var RP_PANEL = '<div class="card"><h3>Автоответы</h3>' +
+    '<div class="help">Что бот пишет клиентам сам. Правка подхватывается в течение минуты, выгрузка не нужна. Слово «оператор» в этих текстах запрещено — клиент видит только «менеджера».</div>' +
+    '<div id="crmRpList"></div><div id="crmRpLog"></div></div>';
   var CLIENTS_PANEL = '<div class="card"><h3>Клиенты</h3>' +
     '<div id="crmClFeed"><div style="display:flex;gap:8px;align-items:center;">' +
     '<input type="text" id="crmClQ" placeholder="Имя или @юзернейм" style="flex:1;margin:0;" onkeydown="if(event.key===\'Enter\')crmClients.load()">' +
@@ -598,14 +662,15 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   }
   window.crmCab = {
     home: function () {
-      ['crmOpsPanel', 'crmStPanel'].forEach(function (id) { var el = opsEl(id); if (el) el.style.display = 'none'; });
+      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel'].forEach(function (id) { var el = opsEl(id); if (el) el.style.display = 'none'; });
       var home = opsEl('crmCabHome');
       if (home) home.style.display = 'block';
       var adm = opsEl('crmCabAdmin');
       if (adm) adm.innerHTML = crmRole() === 'owner'
         ? '<div class="card"><h3>Владельцу</h3>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmOpsPanel\')">Операторы CRM</button>' +
-          '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmStPanel\')">Статусы сделок</button></div>'
+          '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmStPanel\')">Статусы сделок</button>' +
+          '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmRpPanel\')">Автоответы</button></div>'
         : '';
       crmFetch('/crm/stats', {}, 'POST', function (r) {
         var who = opsEl('crmCabWho'), st = opsEl('crmCabStats');
@@ -624,9 +689,10 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       if (crmRole() !== 'owner') return;
       var home = opsEl('crmCabHome');
       if (home) home.style.display = 'none';
-      ['crmOpsPanel', 'crmStPanel'].forEach(function (x) { var el = opsEl(x); if (el) el.style.display = x === id ? 'block' : 'none'; });
+      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel'].forEach(function (x) { var el = opsEl(x); if (el) el.style.display = x === id ? 'block' : 'none'; });
       if (id === 'crmOpsPanel') window.crmOps.load();
       if (id === 'crmStPanel') window.crmSt.load();
+      if (id === 'crmRpPanel') window.crmReplies.load();
     }
   };
   function crmRole() { return window.role === 'owner' ? 'owner' : (window.role === 'senior' ? 'senior' : 'operator'); }
@@ -646,7 +712,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
         var btn = opsEl('crmTabBtn_' + t.key);
         if (btn) { btn.style.color = t.key === key ? '#4a86e8' : '#777'; btn.style.fontWeight = t.key === key ? '700' : '400'; }
       });
-      ['crmOpsPanel', 'crmStPanel'].forEach(function (id) { var el = opsEl(id); if (el && key !== 'cab') el.style.display = 'none'; });
+      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel'].forEach(function (id) { var el = opsEl(id); if (el && key !== 'cab') el.style.display = 'none'; });
       if (key === 'feed' && !(opts && opts.keep)) window.crmDeals.load();
       if (key === 'clients' && !(opts && opts.keep)) window.crmClients.load();
       if (key === 'cab') window.crmCab.home();
@@ -665,7 +731,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       d.id = x[0]; d.style.display = 'none'; d.innerHTML = x[1];
       app.appendChild(d);
     });
-    [['crmOpsPanel', OPS_PANEL], ['crmStPanel', ST_PANEL]].forEach(function (x) {
+    [['crmOpsPanel', OPS_PANEL], ['crmStPanel', ST_PANEL], ['crmRpPanel', RP_PANEL]].forEach(function (x) {
       var d = document.createElement('div');
       d.id = x[0]; d.style.display = 'none';
       d.innerHTML = '<button type="button" style="width:auto;margin:0 0 8px;padding:6px 12px;background:#eee;color:#333;" onclick="crmCab.home()">← Кабинет</button>' + x[1];
