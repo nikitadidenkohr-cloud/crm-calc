@@ -268,34 +268,148 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     '<label>Роль</label><select id="crmOpsRole"><option value="junior">Оператор</option><option value="senior">Старший оператор (правка операций)</option><option value="owner">Владелец</option></select>' +
     '<button type="button" class="btn-calc" onclick="crmOps.save()">Сохранить</button>' +
     '<div id="crmOpsMsg" style="margin-top:8px;"></div></div>';
+  var ST_COLORS = [['#E8734A', 'Оранжевый'], ['#D9534F', 'Красный'], ['#E8B04A', 'Жёлтый'], ['#8E9AAF', 'Серый'], ['#4A90E8', 'Синий'],
+    ['#3FB6B2', 'Бирюзовый'], ['#9B6BE8', 'Фиолетовый'], ['#4AAF6E', 'Зелёный'], ['#2E7D32', 'Тёмно-зелёный'], ['#9E9E9E', 'Светло-серый']];
+  var ST_ACT = { add: 'добавлен', change: 'изменён', hide: 'скрыт', show: 'снова показан', 'delete': 'удалён', move: 'перемещён', funnel: 'заведена' };
+  var ST_BTN = 'width:auto;margin:0;padding:5px 9px;font-size:13px;';
+  function stMsg(text, bad) { var m = opsEl('crmStMsg'); if (m) { m.style.color = bad ? '#c62828' : '#2e7d32'; m.textContent = text || ''; } }
+  var stList = [];
+  function stBadge(text, bg, fg) { return ' <span style="font-size:11px;padding:1px 6px;border-radius:10px;background:' + bg + ';color:' + fg + ';">' + opsEsc(text) + '</span>'; }
+  function stRender(res) {
+    stList = (res && res.statuses) || [];
+    var box = opsEl('crmStList');
+    if (!box) return;
+    if (!stList.length) { box.innerHTML = '<div class="help">Статусов пока нет — добавьте первый ниже</div>'; }
+    else box.innerHTML = stList.map(function (s, i) {
+      var badges = (s.initial ? stBadge('начальный', '#fff3e0', '#e65100') : '') + (s.final ? stBadge('конечный', '#e8f5e9', '#2e7d32') : '') +
+        (s.timer ? stBadge('⏱ ' + s.minNew + ' / ' + s.minRet + ' мин', '#e3f2fd', '#1565c0') : '') + (s.hidden ? stBadge('скрыт', '#eee', '#777') : '');
+      var id = opsEsc(s.id);
+      return '<div style="padding:8px 0;border-bottom:1px solid #eee;' + (s.hidden ? 'opacity:.55;' : '') + '">' +
+        '<div style="display:flex;align-items:center;gap:8px;"><span style="width:12px;height:12px;border-radius:50%;flex:none;background:' + opsEsc(s.color || '#ccc') + ';"></span>' +
+        '<div style="flex:1;min-width:0;"><b>' + opsEsc(s.name) + '</b>' + badges +
+        '<div style="font-size:12px;color:#777;">Сделок в статусе сейчас: ' + opsEsc(s.deals) + '</div></div></div>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">' +
+        (i > 0 ? '<button type="button" style="' + ST_BTN + 'background:#eee;color:#333;" onclick="crmSt.move(\'' + id + '\',\'up\')">↑</button>' : '') +
+        (i < stList.length - 1 ? '<button type="button" style="' + ST_BTN + 'background:#eee;color:#333;" onclick="crmSt.move(\'' + id + '\',\'down\')">↓</button>' : '') +
+        '<button type="button" style="' + ST_BTN + 'background:#eee;color:#333;" onclick="crmSt.edit(\'' + id + '\')">Изменить</button>' +
+        (s.hidden
+          ? '<button type="button" style="' + ST_BTN + 'background:#e8f5e9;color:#2e7d32;" onclick="crmSt.hide(\'' + id + '\',false)">Показать</button>'
+          : (s.initial ? '' : '<button type="button" style="' + ST_BTN + 'background:#fff8e1;color:#8d6e00;" onclick="crmSt.hide(\'' + id + '\',true)">Скрыть</button>')) +
+        (s.used || s.initial ? '' : '<button type="button" style="' + ST_BTN + 'background:#ffebee;color:#c62828;" onclick="crmSt.del(\'' + id + '\')">Удалить</button>') +
+        '</div></div>';
+    }).join('');
+    var lg = opsEl('crmStLog');
+    var log = (res && res.log) || [];
+    if (lg) lg.innerHTML = log.length ? '<div style="font-size:12px;color:#777;margin-top:10px;">Последние изменения:</div>' + log.map(function (l) {
+      return '<div style="font-size:12px;color:#555;">' + opsEsc(l.at) + ' — ' + (l.action === 'funnel' ? 'воронка ' : '«' + opsEsc(l.name) + '» ') +
+        opsEsc(ST_ACT[l.action] || l.action) + (l.who ? ' · ' + opsEsc(l.who) : '') + '</div>';
+    }).join('') : '';
+  }
+  function stCall(path, body, done) {
+    crmFetch(path, body, 'POST', function (res) {
+      if (res && res.error) { stMsg(res.error, true); return; }
+      if (done) done(res);
+    }, function (e) { stMsg('Не получилось: ' + String((e && e.message) || e), true); });
+  }
+  function stFind(id) { return stList.filter(function (x) { return x.id === id; })[0]; }
+  function stTimerBox() { var b = opsEl('crmStTimerBox'), t = opsEl('crmStTimer'); if (b && t) b.style.display = t.checked ? 'block' : 'none'; }
+  function stFill(s) {
+    opsEl('crmStId').value = s ? s.id : '';
+    opsEl('crmStName').value = s ? s.name : '';
+    opsEl('crmStColor').value = s && s.color ? s.color : ST_COLORS[4][0];
+    opsEl('crmStInitial').checked = !!(s && s.initial);
+    opsEl('crmStFinal').checked = !!(s && s.final);
+    opsEl('crmStTimer').checked = !!(s && s.timer);
+    opsEl('crmStNew').value = s && s.minNew ? s.minNew : '';
+    opsEl('crmStRet').value = s && s.minRet ? s.minRet : '';
+    opsEl('crmStFormTitle').textContent = s ? 'Изменить статус «' + s.name + '»' : 'Новый статус';
+    stTimerBox();
+  }
+  window.crmSt = {
+    load: function () { stCall('/access/statuses', {}, stRender); },
+    fresh: function () { stFill(null); stMsg(''); },
+    timer: stTimerBox,
+    edit: function (id) {
+      var s = stFind(id);
+      if (!s) return;
+      stFill(s);
+      stMsg('Поменяйте, что нужно, и нажмите «Сохранить»');
+      opsEl('crmStName').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    },
+    save: function () {
+      var body = { id: opsEl('crmStId').value, name: opsEl('crmStName').value, color: opsEl('crmStColor').value,
+        initial: !!opsEl('crmStInitial').checked, 'final': !!opsEl('crmStFinal').checked, timer: !!opsEl('crmStTimer').checked,
+        minNew: opsEl('crmStNew').value, minRet: opsEl('crmStRet').value };
+      stMsg('Сохраняю…');
+      stCall('/access/statuses/save', body, function (r) {
+        stMsg((r && r.added ? 'Добавлен: ' : 'Сохранено: ') + String(body.name).trim());
+        stFill(null);
+        window.crmSt.load();
+      });
+    },
+    move: function (id, dir) { stCall('/access/statuses/move', { id: id, dir: dir }, function () { stMsg(''); window.crmSt.load(); }); },
+    hide: function (id, hidden) {
+      var s = stFind(id);
+      if (!s) return;
+      stCall('/access/statuses/hide', { id: id, hidden: hidden }, function () { stMsg((hidden ? 'Скрыт: ' : 'Снова в ленте: ') + s.name); window.crmSt.load(); });
+    },
+    del: function (id) {
+      var s = stFind(id);
+      if (!s || !window.confirm('Удалить статус «' + s.name + '»? Это нельзя отменить.')) return;
+      stCall('/access/statuses/delete', { id: id }, function () { stMsg('Удалён: ' + s.name); stFill(null); window.crmSt.load(); });
+    }
+  };
+  var ST_PANEL = '<div class="card"><h3>Статусы сделок</h3>' +
+    '<div class="help">Колонки ленты сделок, слева направо — сверху вниз. Порядок меняется стрелками. «Начальный» — сюда попадает каждый новый клиент, такой статус один. «Конечный» — сделка уходит из ленты. «Таймер» — сколько минут сделка может ждать ответа оператора: отдельно для новых и для действующих клиентов. Удалить можно только статус, в котором никогда не было сделок, остальные — скрыть.</div>' +
+    '<div id="crmStList"></div><div id="crmStLog"></div>' +
+    '<h3 id="crmStFormTitle" style="margin-top:16px;">Новый статус</h3>' +
+    '<input type="hidden" id="crmStId" value="">' +
+    '<label>Название</label><input type="text" id="crmStName" maxlength="40" placeholder="например, Согласование">' +
+    '<label>Цвет</label><select id="crmStColor">' + ST_COLORS.map(function (c) { return '<option value="' + c[0] + '">' + c[1] + '</option>'; }).join('') + '</select>' +
+    '<label style="display:flex;align-items:center;gap:8px;margin-top:10px;"><input type="checkbox" id="crmStInitial" style="width:auto;margin:0;"> Начальный — сюда попадают новые клиенты</label>' +
+    '<label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="crmStFinal" style="width:auto;margin:0;"> Конечный — сделка уходит из ленты</label>' +
+    '<label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="crmStTimer" style="width:auto;margin:0;" onchange="crmSt.timer()"> Таймер ожидания ответа</label>' +
+    '<div id="crmStTimerBox" style="display:none;"><label>Минут для нового клиента</label><input type="text" id="crmStNew" inputmode="numeric" placeholder="1">' +
+    '<label>Минут для действующего клиента</label><input type="text" id="crmStRet" inputmode="numeric" placeholder="3"></div>' +
+    '<button type="button" class="btn-calc" onclick="crmSt.save()">Сохранить</button>' +
+    '<button type="button" style="background:#eee;color:#333;" onclick="crmSt.fresh()">Очистить форму</button>' +
+    '<div id="crmStMsg" style="margin-top:8px;"></div></div>';
+  var CRM_PANELS = [
+    { key: 'crmops', id: 'crmOpsPanel', title: 'Операторы CRM', html: OPS_PANEL, load: function () { window.crmOps.load(); } },
+    { key: 'crmstatuses', id: 'crmStPanel', title: 'Статусы сделок', html: ST_PANEL, load: function () { window.crmSt.load(); } }
+  ];
+  var BASE_PANELS = ['calcPanel', 'opRatesPanel', 'withdrawPanel', 'ratesPanel', 'editPanel', 'cash2Panel', 'cashPanel', 'raifPanel', 'tailsrunPanel', 'adjPanel',
+    'rbonusPanel', 'feemPanel', 'cmovPanel', 'reopenPanel', 'resolvePanel', 'reviewPanel', 'zpPanel', 'donePanel'];
   window.addEventListener('load', function () {
     var app = opsEl('appContent');
-    if (app && !opsEl('crmOpsPanel')) {
-      var p = document.createElement('div');
-      p.id = 'crmOpsPanel'; p.style.display = 'none'; p.innerHTML = OPS_PANEL;
-      app.appendChild(p);
-    }
+    CRM_PANELS.forEach(function (c) {
+      if (app && !opsEl(c.id)) {
+        var p = document.createElement('div');
+        p.id = c.id; p.style.display = 'none'; p.innerHTML = c.html;
+        app.appendChild(p);
+      }
+    });
     var origNav = window.buildNav, origTab = window.switchTab;
     if (typeof origNav === 'function') window.buildNav = function () {
       origNav.apply(this, arguments);
       var sel = opsEl('navMenu');
-      if (sel && window.role === 'owner' && !sel.querySelector('option[value="crmops"]')) {
-        var op = document.createElement('option'); op.value = 'crmops'; op.textContent = 'Операторы CRM'; sel.appendChild(op);
-      }
+      if (!sel || window.role !== 'owner') return;
+      CRM_PANELS.forEach(function (c) {
+        if (!sel.querySelector('option[value="' + c.key + '"]')) {
+          var op = document.createElement('option'); op.value = c.key; op.textContent = c.title; sel.appendChild(op);
+        }
+      });
     };
     if (typeof origTab === 'function') window.switchTab = function (m) {
-      var panel = opsEl('crmOpsPanel');
-      if (m === 'crmops' && window.role === 'owner' && panel) {
-        ['calcPanel', 'opRatesPanel', 'withdrawPanel', 'ratesPanel', 'editPanel', 'cash2Panel', 'cashPanel', 'raifPanel', 'tailsrunPanel', 'adjPanel',
-         'rbonusPanel', 'feemPanel', 'cmovPanel', 'reopenPanel', 'resolvePanel', 'reviewPanel', 'zpPanel', 'donePanel'].forEach(function (id) {
-          var el = opsEl(id); if (el) el.style.display = 'none';
-        });
-        panel.style.display = 'block';
-        var sel = opsEl('navMenu'); if (sel) sel.value = 'crmops';
-        window.crmOps.load();
+      var hit = CRM_PANELS.filter(function (c) { return c.key === m; })[0];
+      CRM_PANELS.forEach(function (c) { var el = opsEl(c.id); if (el) el.style.display = 'none'; });
+      if (hit && window.role === 'owner' && opsEl(hit.id)) {
+        BASE_PANELS.forEach(function (id) { var el = opsEl(id); if (el) el.style.display = 'none'; });
+        opsEl(hit.id).style.display = 'block';
+        var sel = opsEl('navMenu'); if (sel) sel.value = hit.key;
+        hit.load();
         return;
       }
-      if (panel) panel.style.display = 'none';
       return origTab.apply(this, arguments);
     };
   });
