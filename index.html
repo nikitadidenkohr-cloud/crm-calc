@@ -443,15 +443,20 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     } else if (cl.lolsAt) {
       lols = '<div style="font-size:12px;color:#2e7d32;margin:4px 0;">LOLS: чисто (' + opsEsc(cl.lolsAt) + ')' + (cl.verified ? ' · верифицирован' : '') + '</div>';
     }
+    function dlLinkify(t) {
+      return String(t).replace(/https?:\/\/[^\s<]+/g, function (u) {
+        return '<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>';
+      });
+    }
     var svRows = [['Город', sv.city], ['Направление', sv.direction === 'give' ? 'клиент называет сумму, которую отдаёт' : (sv.direction === 'receive' ? 'клиент называет сумму, которую хочет получить' : '')],
       ['Сумма', sv.amount ? dlFmtAmount(sv.amount) + ' ' + sv.currency : ''], ['Как написал клиент', sv.amountRaw], ['Форма получения', DL_PAYOUT[sv.payout] || ''], ['Адрес', sv.address]]
       .filter(function (r) { return r[1]; })
-      .map(function (r) { return '<div style="font-size:13px;"><span style="color:#777;">' + r[0] + ':</span> ' + opsEsc(r[1]) + '</div>'; }).join('');
+      .map(function (r) { return '<div style="font-size:13px;"><span style="color:#777;">' + r[0] + ':</span> ' + dlLinkify(opsEsc(r[1])) + '</div>'; }).join('');
     if (sv.step && sv.step !== 'done') svRows += '<div style="font-size:12px;color:#8d6e00;">Опрос не завершён (шаг: ' + opsEsc(sv.step) + ')</div>';
     var msgs = (res.messages || []).map(function (m) {
       var mine = m.dir === 'out';
       var who = mine ? (m.by === 'crm' && m.operator ? m.operator : (DL_BY[m.by] || m.by)) : '';
-      var body = m.body ? opsEsc(m.body) : (m.media ? dlMedia(m.media) : '');
+      var body = m.body ? dlLinkify(opsEsc(m.body)) : (m.media ? dlMedia(m.media) : '');
       if (m.transcript) body += '<div style="color:#555;font-style:italic;">' + opsEsc(m.transcript) + '</div>';
       return '<div style="display:flex;' + (mine ? 'justify-content:flex-end;' : '') + 'margin:4px 0;">' +
         '<div style="max-width:85%;border-radius:10px;padding:6px 10px;font-size:14px;white-space:pre-wrap;word-break:break-word;' +
