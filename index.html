@@ -472,7 +472,10 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       '<div id="crmDlMsg" style="margin-top:6px;"></div></div>' +
       '<div class="card"><h3 style="margin:0 0 6px;">Переписка</h3>' +
       '<div id="crmDlChat" style="max-height:45vh;overflow-y:auto;">' + (msgs || '<div class="help">Сообщений пока нет</div>') + '</div>' +
-      '<div class="help" style="margin-top:6px;">Ответ клиенту из карточки появится следующим шагом — пока отвечаем из аккаунта обменника.</div></div>' +
+      '<textarea id="crmDlReply" rows="3" placeholder="Ответ клиенту…" style="width:100%;box-sizing:border-box;margin-top:8px;padding:8px;border:1px solid #ccc;border-radius:8px;font:inherit;resize:vertical;"></textarea>' +
+      '<button type="button" class="btn-calc" id="crmDlSendBtn" onclick="crmDeals.send()">Отправить клиенту</button>' +
+      '<div id="crmDlSendMsg" style="margin-top:4px;"></div>' +
+      '<div class="help" style="margin-top:4px;">Уйдёт от имени аккаунта обменника. Если клиент молчал больше суток, бот отправить не сможет — тогда ответьте из самого аккаунта.</div></div>' +
       (hist ? '<div class="card"><h3 style="margin:0 0 6px;">История статусов</h3>' + hist + '</div>' : '');
     var ch = opsEl('crmDlChat');
     if (ch) ch.scrollTop = ch.scrollHeight;
@@ -505,6 +508,22 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
         if (res && res.error) { dlMsg(res.error, true); return; }
         window.crmDeals.open(dlDealId);
       }, function (e) { dlMsg('Не получилось: ' + String((e && e.message) || e), true); });
+    },
+    send: function () {
+      var ta = opsEl('crmDlReply'), m = opsEl('crmDlSendMsg'), btn = opsEl('crmDlSendBtn');
+      if (!ta || !dlDealId) return;
+      var text = String(ta.value || '').trim();
+      function note(t, bad) { if (m) { m.style.color = bad ? '#c62828' : '#2e7d32'; m.textContent = t || ''; } }
+      if (!text) { note('Напишите текст ответа', true); return; }
+      if (btn) btn.disabled = true;
+      note('Отправляю…');
+      crmFetch('/crm/send', { id: dlDealId, text: text }, 'POST', function (res) {
+        if (btn) btn.disabled = false;
+        if (res && res.error) { note(res.error, true); return; }
+        ta.value = '';
+        if (res && res.warn) { note(res.warn, true); return; }
+        window.crmDeals.open(dlDealId);
+      }, function (e) { if (btn) btn.disabled = false; note('Не отправилось: ' + String((e && e.message) || e), true); });
     }
   };
   var DEALS_PANEL = '<div class="card"><h3>Сделки</h3>' +
