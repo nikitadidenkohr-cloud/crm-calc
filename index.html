@@ -124,6 +124,14 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   }
   var PRE = {};
   if (initData()) PRE['/auth/login'] = rawFetch('/auth/login', {}, 'POST');
+  if (initData()) window.addEventListener('load', function () {
+    setTimeout(function () {
+      var ls = document.getElementById('lockScreen'), el = document.getElementById('pinInput');
+      if (!el || (ls && ls.style.display === 'none') || typeof window.tryUnlock !== 'function') return;
+      el.value = 'telegram';
+      window.tryUnlock();
+    }, 0);
+  });
   function crmFetch(path, body, method, ok, fail, user) {
     var pre = PRE[path];
     var bodyEmpty = body === undefined || (body && typeof body === 'object' && !Object.keys(body).length);
@@ -144,6 +152,14 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   }
   function dispatch(name, args, st) {
     var ok = st.ok, fail = st.fail, user = st.user;
+    if (name === 'loginFromClient' && ok) {
+      var okL = ok, failL = fail;
+      fail = function (e, u) {
+        var msg = String((e && e.message) || e || '');
+        if (/NetworkError/.test(msg)) { if (failL) failL(e, u); return; }
+        okL({ ok: false, error: msg }, u);
+      };
+    }
     if (name === 'appUrlFromClient') {
       if (ok) setTimeout(function () { ok(location.origin + location.pathname, user); }, 0);
       return;
