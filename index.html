@@ -696,6 +696,13 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     }
   };
   function crmRole() { return window.role === 'owner' ? 'owner' : (window.role === 'senior' ? 'senior' : 'operator'); }
+  (function () {
+    try {
+      var vp = document.querySelector('meta[name="viewport"]');
+      if (!vp) { vp = document.createElement('meta'); vp.name = 'viewport'; document.head.appendChild(vp); }
+      vp.content = 'width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover';
+    } catch (e) {}
+  })();
   var CRM_TABS = [
     { key: 'feed', icon: '📋', label: 'Лента' },
     { key: 'clients', icon: '👥', label: 'Клиенты' },
@@ -740,6 +747,11 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     var bar = document.createElement('div');
     bar.id = 'crmTabbar';
     bar.style.cssText = 'position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #ddd;z-index:50;padding-bottom:env(safe-area-inset-bottom);';
+    try {
+      var vm = document.createElement('style');
+      vm.textContent = '#crmTabbar button{min-height:48px;} @media (max-width:520px){ #crmOpsPanel,#crmStPanel,#crmRpPanel{padding:10px;} }';
+      document.head.appendChild(vm);
+    } catch (e) {}
     bar.style.display = 'none';
     bar.innerHTML = CRM_TABS.map(function (t) {
       return '<button type="button" id="crmTabBtn_' + t.key + '" onclick="crmApp.show(\'' + t.key + '\')" ' +
