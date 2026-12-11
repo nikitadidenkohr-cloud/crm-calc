@@ -374,43 +374,295 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     '<button type="button" class="btn-calc" onclick="crmSt.save()">Сохранить</button>' +
     '<button type="button" style="background:#eee;color:#333;" onclick="crmSt.fresh()">Очистить форму</button>' +
     '<div id="crmStMsg" style="margin-top:8px;"></div></div>';
-  var CRM_PANELS = [
-    { key: 'crmops', id: 'crmOpsPanel', title: 'Операторы CRM', html: OPS_PANEL, load: function () { window.crmOps.load(); } },
-    { key: 'crmstatuses', id: 'crmStPanel', title: 'Статусы сделок', html: ST_PANEL, load: function () { window.crmSt.load(); } }
+  var DL_PAYOUT = { transfer: 'Перевод на счёт', atm: 'Банкомат', courier: 'Курьер' };
+  var DL_BY = { bot: 'бот', client: 'клиент', operator_manual: 'оператор из Telegram', crm: 'CRM' };
+  function dlMsg(text, bad) { var m = opsEl('crmDlMsg'); if (m) { m.style.color = bad ? '#c62828' : '#2e7d32'; m.textContent = text || ''; } }
+  function dlMedia(m) {
+    return { voice: '🎤 голосовое', photo: '🖼 фото', video: '🎬 видео', video_note: '📹 кружок', document: '📎 файл', sticker: '😀 стикер' }[m] || ('📎 ' + m);
+  }
+  function dlWaitBadge(d) {
+    if (d.waitMin === null || d.waitMin === undefined) return '';
+    var col = d.overdue ? 'background:#ffebee;color:#c62828;' : 'background:#fff8e1;color:#8d6e00;';
+    return ' <span style="font-size:11px;padding:1px 6px;border-radius:10px;' + col + '">ждёт ' + opsEsc(d.waitMin) + ' мин</span>';
+  }
+  function dlClientLine(d) {
+    return opsEsc(d.client || d.name || '') + (d.username ? ' <span style="color:#777;">@' + opsEsc(d.username) + '</span>' : '') +
+      (d.flagged ? ' <span title="LOLS">⚠️</span>' : '') + (d.verified ? ' <span title="верифицирован">✅</span>' : '');
+  }
+  var dlDealId = null;
+  function dlShow(which) {
+    var l = opsEl('crmDlFeed'), c = opsEl('crmDlCard');
+    if (l) l.style.display = which === 'feed' ? 'block' : 'none';
+    if (c) c.style.display = which === 'card' ? 'block' : 'none';
+  }
+  function dlRenderFeed(res) {
+    var box = opsEl('crmDlFeed');
+    if (!box) return;
+    var sts = (res && res.statuses) || [];
+    var total = 0;
+    var html = sts.map(function (st) {
+      var ds = st.deals || [];
+      if (!ds.length) return '';
+      total += ds.length;
+      return '<div style="margin-top:14px;"><div style="display:flex;align-items:center;gap:8px;">' +
+        '<span style="width:10px;height:10px;border-radius:50%;flex:none;background:' + opsEsc(st.color || '#ccc') + ';"></span>' +
+        '<b>' + opsEsc(st.name) + '</b><span style="color:#777;font-size:13px;">' + ds.length + '</span></div>' +
+        ds.map(function (d) {
+          return '<div onclick="crmDeals.open(\'' + opsEsc(d.id) + '\')" style="border:1px solid #e1e4e8;border-left:4px solid ' + opsEsc(st.color || '#ccc') +
+            ';border-radius:8px;background:#fff;padding:8px 10px;margin:8px 0;cursor:pointer;">' +
+            '<div style="display:flex;justify-content:space-between;font-size:12px;color:#888;"><span>' + opsEsc(d.number) +
+            (d.city === 'Нячанг' ? ' · Нячанг' : '') + '</span><span>' + opsEsc(d.lastAt) + '</span></div>' +
+            '<div style="font-size:15px;">' + dlClientLine(d) + dlWaitBadge(d) + '</div>' +
+            (d.amount ? '<div style="font-size:13px;color:#555;">' + (d.direction === 'receive' ? 'Получает ' : 'Отдаёт ') + opsEsc(d.amount) + ' ' + opsEsc(d.currency) + '</div>' : '') +
+            (d.last ? '<div style="font-size:13px;color:#777;margin-top:2px;">' + (d.lastDir === 'in' ? '← ' : '→ ') + opsEsc(d.last) + '</div>' : '') +
+            (d.operator ? '<div style="font-size:12px;color:#999;margin-top:2px;">Ведёт: ' + opsEsc(d.operator) + '</div>' : '') +
+            '</div>';
+        }).join('') + '</div>';
+    }).join('');
+    box.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+      '<div class="help" style="margin:0;">Обновлено ' + opsEsc((res && res.at) || '') + '</div>' +
+      '<button type="button" style="width:auto;margin:0;padding:6px 12px;background:#eee;color:#333;" onclick="crmDeals.load()">Обновить</button></div>' +
+      (total ? html : '<div class="help" style="margin-top:12px;">Сделок пока нет. Как только клиент напишет на аккаунт обменника, сделка появится здесь.</div>');
+  }
+  function dlRenderCard(res) {
+    var box = opsEl('crmDlCard');
+    if (!box || !res || res.error) { if (res && res.error) dlMsg(res.error, true); return; }
+    var b = res.brief || {}, cl = res.client || {}, sv = res.survey || {};
+    var lols = '';
+    if (cl.flagged) {
+      lols = '<div style="border:1px solid #ef9a9a;background:#ffebee;color:#b71c1c;border-radius:8px;padding:8px 10px;margin:8px 0;font-size:13px;">' +
+        '⚠️ <b>LOLS: аккаунт в базе подозрительных.</b> До выдачи реквизитов — верификация (видеокружок с кодовым словом).' +
+        (cl.lolsAt ? '<div style="color:#8d3b3b;margin-top:2px;">Проверка: ' + opsEsc(cl.lolsAt) + '</div>' : '') + '</div>';
+    } else if (cl.lolsAt) {
+      lols = '<div style="font-size:12px;color:#2e7d32;margin:4px 0;">LOLS: чисто (' + opsEsc(cl.lolsAt) + ')' + (cl.verified ? ' · верифицирован' : '') + '</div>';
+    }
+    var svRows = [['Город', sv.city], ['Направление', sv.direction === 'give' ? 'клиент называет сумму, которую отдаёт' : (sv.direction === 'receive' ? 'клиент называет сумму, которую хочет получить' : '')],
+      ['Сумма', sv.amount ? sv.amount + ' ' + sv.currency : ''], ['Как написал клиент', sv.amountRaw], ['Форма получения', DL_PAYOUT[sv.payout] || ''], ['Адрес', sv.address]]
+      .filter(function (r) { return r[1]; })
+      .map(function (r) { return '<div style="font-size:13px;"><span style="color:#777;">' + r[0] + ':</span> ' + opsEsc(r[1]) + '</div>'; }).join('');
+    if (sv.step && sv.step !== 'done') svRows += '<div style="font-size:12px;color:#8d6e00;">Опрос не завершён (шаг: ' + opsEsc(sv.step) + ')</div>';
+    var msgs = (res.messages || []).map(function (m) {
+      var mine = m.dir === 'out';
+      var who = mine ? (m.by === 'crm' && m.operator ? m.operator : (DL_BY[m.by] || m.by)) : '';
+      var body = m.body ? opsEsc(m.body) : (m.media ? dlMedia(m.media) : '');
+      if (m.transcript) body += '<div style="color:#555;font-style:italic;">' + opsEsc(m.transcript) + '</div>';
+      return '<div style="display:flex;' + (mine ? 'justify-content:flex-end;' : '') + 'margin:4px 0;">' +
+        '<div style="max-width:85%;border-radius:10px;padding:6px 10px;font-size:14px;white-space:pre-wrap;word-break:break-word;' +
+        (mine ? 'background:#dcedc8;' : 'background:#eceff1;') + (m.deleted ? 'opacity:.6;' : '') + '">' + body +
+        '<div style="font-size:11px;color:#999;margin-top:2px;text-align:right;">' + (who ? opsEsc(who) + ' · ' : '') + opsEsc(m.at) +
+        (m.edited ? ' · изм.' : '') + (m.deleted ? ' · удалено клиентом' : '') + '</div></div></div>';
+    }).join('');
+    var hist = (res.history || []).map(function (h) {
+      return '<div style="font-size:12px;color:#555;">' + opsEsc(h.at) + ' — ' + opsEsc(h.from) + ' → ' + opsEsc(h.to) + ' · ' + opsEsc(h.who) + '</div>';
+    }).join('');
+    box.innerHTML = '<button type="button" style="width:auto;margin:0 0 8px;padding:6px 12px;background:#eee;color:#333;" onclick="crmDeals.back()">← Лента</button>' +
+      '<div class="card"><div style="display:flex;justify-content:space-between;font-size:12px;color:#888;"><span>' + opsEsc(b.number || '') +
+      ' · ' + opsEsc(sv.city || '') + '</span><span>' + (res.closed ? 'завершена' : 'в работе') + '</span></div>' +
+      '<div style="font-size:17px;margin-top:2px;">' + dlClientLine(b) + '</div>' +
+      '<div style="font-size:12px;color:#777;">ID ' + opsEsc(cl.tgId || '') + (cl.phone ? ' · ' + opsEsc(cl.phone) : '') +
+      ' · сделок: ' + opsEsc(cl.dealsCount || 1) + ' · первый раз: ' + opsEsc(cl.firstSeen || '') + '</div>' +
+      lols + (cl.note ? '<div style="font-size:13px;background:#fffde7;border-radius:6px;padding:6px 8px;margin:6px 0;">📝 ' + opsEsc(cl.note) + '</div>' : '') +
+      (svRows ? '<h3 style="margin:10px 0 4px;">Заявка</h3>' + svRows : '') +
+      (res.operation ? '<div style="font-size:13px;margin-top:4px;"><span style="color:#777;">Номер операции:</span> ' + opsEsc(res.operation) + '</div>' : '') +
+      '<h3 style="margin:12px 0 4px;">Статус</h3>' +
+      '<select id="crmDlStatus">' + (res.statuses || []).map(function (s) {
+        return '<option value="' + opsEsc(s.id) + '"' + (s.id === res.statusId ? ' selected' : '') + '>' + opsEsc(s.name) + '</option>';
+      }).join('') + '</select>' +
+      '<button type="button" class="btn-calc" onclick="crmDeals.move()">Перевести</button>' +
+      '<div id="crmDlMsg" style="margin-top:6px;"></div></div>' +
+      '<div class="card"><h3 style="margin:0 0 6px;">Переписка</h3>' +
+      '<div id="crmDlChat" style="max-height:45vh;overflow-y:auto;">' + (msgs || '<div class="help">Сообщений пока нет</div>') + '</div>' +
+      '<div class="help" style="margin-top:6px;">Ответ клиенту из карточки появится следующим шагом — пока отвечаем из аккаунта обменника.</div></div>' +
+      (hist ? '<div class="card"><h3 style="margin:0 0 6px;">История статусов</h3>' + hist + '</div>' : '');
+    var ch = opsEl('crmDlChat');
+    if (ch) ch.scrollTop = ch.scrollHeight;
+  }
+  window.crmDeals = {
+    load: function () {
+      dlShow('feed');
+      dlDealId = null;
+      crmFetch('/crm/feed', {}, 'POST', function (res) {
+        if (res && res.error) { var b = opsEl('crmDlFeed'); if (b) b.innerHTML = '<div class="help">' + opsEsc(res.error) + '</div>'; return; }
+        dlRenderFeed(res);
+      }, function (e) { var b = opsEl('crmDlFeed'); if (b) b.innerHTML = '<div class="help">Не получилось загрузить ленту: ' + opsEsc(String((e && e.message) || e)) + '</div>'; });
+    },
+    open: function (id) {
+      dlDealId = id;
+      dlShow('card');
+      var c = opsEl('crmDlCard');
+      if (c) c.innerHTML = '<div class="help">Загружаю карточку…</div>';
+      crmFetch('/crm/deal', { id: id }, 'POST', function (res) {
+        if (res && res.error) { if (c) c.innerHTML = '<button type="button" style="width:auto;margin:0 0 8px;padding:6px 12px;background:#eee;color:#333;" onclick="crmDeals.back()">← Лента</button><div class="help">' + opsEsc(res.error) + '</div>'; return; }
+        dlRenderCard(res);
+      }, function (e) { if (c) c.innerHTML = '<div class="help">Не получилось: ' + opsEsc(String((e && e.message) || e)) + '</div>'; });
+    },
+    back: function () { window.crmDeals.load(); },
+    move: function () {
+      var sel = opsEl('crmDlStatus');
+      if (!sel || !dlDealId) return;
+      dlMsg('Перевожу…');
+      crmFetch('/crm/deal/status', { id: dlDealId, statusId: sel.value }, 'POST', function (res) {
+        if (res && res.error) { dlMsg(res.error, true); return; }
+        window.crmDeals.open(dlDealId);
+      }, function (e) { dlMsg('Не получилось: ' + String((e && e.message) || e), true); });
+    }
+  };
+  var DEALS_PANEL = '<div class="card"><h3>Сделки</h3>' +
+    '<div class="help">Клиенты, которые пишут на аккаунт обменника. Нажмите на сделку — откроется карточка с перепиской и заявкой.</div>' +
+    '<div id="crmDlFeed"></div><div id="crmDlCard" style="display:none;"></div></div>';
+  var CLIENTS_PANEL = '<div class="card"><h3>Клиенты</h3>' +
+    '<div id="crmClFeed"><div style="display:flex;gap:8px;align-items:center;">' +
+    '<input type="text" id="crmClQ" placeholder="Имя или @юзернейм" style="flex:1;margin:0;" onkeydown="if(event.key===\'Enter\')crmClients.load()">' +
+    '<button type="button" class="btn-calc" style="width:auto;margin:0;padding:8px 14px;" onclick="crmClients.load()">Найти</button></div>' +
+    '<div id="crmClList"></div></div><div id="crmClCard" style="display:none;"></div></div>';
+  var CAB_PANEL = '<div id="crmCabHome"><div class="card"><h3>Кабинет</h3><div id="crmCabWho" style="font-size:15px;"></div>' +
+    '<div id="crmCabStats"><div class="help">Загружаю статистику…</div></div></div>' +
+    '<div id="crmCabAdmin"></div></div>';
+  function clShow(which) {
+    var l = opsEl('crmClFeed'), c = opsEl('crmClCard');
+    if (l) l.style.display = which === 'feed' ? 'block' : 'none';
+    if (c) c.style.display = which === 'card' ? 'block' : 'none';
+  }
+  window.crmClients = {
+    load: function () {
+      clShow('feed');
+      var box = opsEl('crmClList'), q = opsEl('crmClQ');
+      if (box) box.innerHTML = '<div class="help">Загружаю…</div>';
+      crmFetch('/crm/clients', { q: q ? q.value : '' }, 'POST', function (res) {
+        if (!box) return;
+        if (res && res.error) { box.innerHTML = '<div class="help">' + opsEsc(res.error) + '</div>'; return; }
+        var cs = (res && res.clients) || [];
+        if (!cs.length) { box.innerHTML = '<div class="help" style="margin-top:10px;">Никого не нашлось</div>'; return; }
+        box.innerHTML = cs.map(function (c) {
+          return '<div onclick="crmClients.open(\'' + opsEsc(c.id) + '\')" style="display:flex;align-items:center;gap:8px;padding:9px 2px;border-bottom:1px solid #eee;cursor:pointer;">' +
+            '<div style="flex:1;min-width:0;"><div style="font-size:15px;">' + dlClientLine(c) + (c.hasNote ? ' 📝' : '') + '</div>' +
+            '<div style="font-size:12px;color:#777;">сделок: ' + opsEsc(c.deals) + (c.lastAt ? ' · ' + opsEsc(c.lastAt) : '') + '</div></div>' +
+            '<span style="color:#bbb;">›</span></div>';
+        }).join('') + (res.total > res.shown ? '<div class="help" style="margin-top:8px;">Показаны ' + opsEsc(res.shown) + ' из ' + opsEsc(res.total) + ' — уточните поиск</div>' : '');
+      }, function (e) { if (box) box.innerHTML = '<div class="help">Не получилось: ' + opsEsc(String((e && e.message) || e)) + '</div>'; });
+    },
+    open: function (id) {
+      clShow('card');
+      var box = opsEl('crmClCard');
+      if (box) box.innerHTML = '<div class="help">Загружаю карточку…</div>';
+      crmFetch('/crm/client', { id: id }, 'POST', function (res) {
+        if (!box) return;
+        if (res && res.error) { box.innerHTML = '<div class="help">' + opsEsc(res.error) + '</div>'; return; }
+        var c = res.client || {};
+        var lols = c.flagged
+          ? '<div style="border:1px solid #ef9a9a;background:#ffebee;color:#b71c1c;border-radius:8px;padding:8px 10px;margin:8px 0;font-size:13px;">⚠️ <b>LOLS: аккаунт в базе подозрительных.</b>' + (c.lolsAt ? ' Проверка: ' + opsEsc(c.lolsAt) : '') + '</div>'
+          : (c.lolsAt ? '<div style="font-size:12px;color:#2e7d32;margin:4px 0;">LOLS: чисто (' + opsEsc(c.lolsAt) + ')' + (c.verified ? ' · верифицирован' : '') + '</div>' : '');
+        box.innerHTML = '<button type="button" style="width:auto;margin:0 0 8px;padding:6px 12px;background:#eee;color:#333;" onclick="crmClients.load()">← Клиенты</button>' +
+          '<div style="font-size:17px;">' + dlClientLine(c) + '</div>' +
+          '<div style="font-size:12px;color:#777;">ID ' + opsEsc(c.tgId || '') + (c.phone ? ' · ' + opsEsc(c.phone) : '') + ' · первый раз: ' + opsEsc(c.firstSeen || '') + '</div>' +
+          lols + (c.note ? '<div style="font-size:13px;background:#fffde7;border-radius:6px;padding:6px 8px;margin:6px 0;">📝 ' + opsEsc(c.note) + '</div>' : '') +
+          '<h3 style="margin:12px 0 4px;">Сделки</h3>' +
+          ((res.deals || []).map(function (d) {
+            return '<div onclick="crmApp.openDeal(\'' + opsEsc(d.id) + '\')" style="border:1px solid #e1e4e8;border-left:4px solid ' + opsEsc(d.color || '#ccc') +
+              ';border-radius:8px;background:#fff;padding:8px 10px;margin:8px 0;cursor:pointer;">' +
+              '<div style="display:flex;justify-content:space-between;font-size:12px;color:#888;"><span>' + opsEsc(d.number) + (d.city === 'Нячанг' ? ' · Нячанг' : '') + '</span><span>' + opsEsc(d.at) + '</span></div>' +
+              '<div style="font-size:14px;">' + opsEsc(d.status) + (d.amount ? ' · ' + opsEsc(d.amount) + ' ' + opsEsc(d.currency) : '') + '</div></div>';
+          }).join('') || '<div class="help">Сделок ещё нет</div>');
+      }, function (e) { if (box) box.innerHTML = '<div class="help">Не получилось: ' + opsEsc(String((e && e.message) || e)) + '</div>'; });
+    }
+  };
+  function cabStatRow(label, v) {
+    return '<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid #f0f0f0;font-size:14px;">' +
+      '<span style="color:#555;">' + label + '</span><b>' + opsEsc(v) + '</b></div>';
+  }
+  window.crmCab = {
+    home: function () {
+      ['crmOpsPanel', 'crmStPanel'].forEach(function (id) { var el = opsEl(id); if (el) el.style.display = 'none'; });
+      var home = opsEl('crmCabHome');
+      if (home) home.style.display = 'block';
+      var adm = opsEl('crmCabAdmin');
+      if (adm) adm.innerHTML = crmRole() === 'owner'
+        ? '<div class="card"><h3>Владельцу</h3>' +
+          '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmOpsPanel\')">Операторы CRM</button>' +
+          '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmStPanel\')">Статусы сделок</button></div>'
+        : '';
+      crmFetch('/crm/stats', {}, 'POST', function (r) {
+        var who = opsEl('crmCabWho'), st = opsEl('crmCabStats');
+        if (who && r && r.me) who.innerHTML = '<b>' + opsEsc(r.me.name) + '</b> <span style="color:#777;font-size:13px;">· ' + opsEsc(r.me.role) + '</span>';
+        if (!st || !r || r.error) { if (st && r && r.error) st.innerHTML = '<div class="help">' + opsEsc(r.error) + '</div>'; return; }
+        st.innerHTML = '<h3 style="margin:12px 0 4px;">Сейчас</h3>' +
+          cabStatRow('Ждут ответа', r.waiting) + cabStatRow('Сделок в работе', r.active) + cabStatRow('Клиентов в базе', r.clients) +
+          '<h3 style="margin:12px 0 4px;">Сегодня</h3>' +
+          cabStatRow('Новых сделок', r.today.new) + cabStatRow('Взял(а) ты', r.today.taken) + cabStatRow('Завершено', r.today.closed) +
+          '<h3 style="margin:12px 0 4px;">За 7 дней</h3>' +
+          cabStatRow('Новых сделок', r.week.new) + cabStatRow('Взял(а) ты', r.week.taken) + cabStatRow('Завершено', r.week.closed) +
+          '<div class="help" style="margin-top:6px;">Обновлено ' + opsEsc(r.at || '') + '</div>';
+      }, function (e) { var st = opsEl('crmCabStats'); if (st) st.innerHTML = '<div class="help">Статистика не загрузилась: ' + opsEsc(String((e && e.message) || e)) + '</div>'; });
+    },
+    open: function (id) {
+      if (crmRole() !== 'owner') return;
+      var home = opsEl('crmCabHome');
+      if (home) home.style.display = 'none';
+      ['crmOpsPanel', 'crmStPanel'].forEach(function (x) { var el = opsEl(x); if (el) el.style.display = x === id ? 'block' : 'none'; });
+      if (id === 'crmOpsPanel') window.crmOps.load();
+      if (id === 'crmStPanel') window.crmSt.load();
+    }
+  };
+  function crmRole() { return window.role === 'owner' ? 'owner' : (window.role === 'senior' ? 'senior' : 'operator'); }
+  var CRM_TABS = [
+    { key: 'feed', icon: '📋', label: 'Лента' },
+    { key: 'clients', icon: '👥', label: 'Клиенты' },
+    { key: 'calc', icon: '🧮', label: 'Калькулятор' },
+    { key: 'cab', icon: '👤', label: 'Кабинет' }
   ];
-  var BASE_PANELS = ['calcPanel', 'opRatesPanel', 'withdrawPanel', 'ratesPanel', 'editPanel', 'cash2Panel', 'cashPanel', 'raifPanel', 'tailsrunPanel', 'adjPanel',
-    'rbonusPanel', 'feemPanel', 'cmovPanel', 'reopenPanel', 'resolvePanel', 'reviewPanel', 'zpPanel', 'donePanel'];
+  var crmCurTab = null;
+  window.crmApp = {
+    show: function (key, opts) {
+      crmCurTab = key;
+      CRM_TABS.forEach(function (t) {
+        var el = opsEl('crmTab_' + t.key);
+        if (el) el.style.display = t.key === key ? 'block' : 'none';
+        var btn = opsEl('crmTabBtn_' + t.key);
+        if (btn) { btn.style.color = t.key === key ? '#4a86e8' : '#777'; btn.style.fontWeight = t.key === key ? '700' : '400'; }
+      });
+      ['crmOpsPanel', 'crmStPanel'].forEach(function (id) { var el = opsEl(id); if (el && key !== 'cab') el.style.display = 'none'; });
+      if (key === 'feed' && !(opts && opts.keep)) window.crmDeals.load();
+      if (key === 'clients' && !(opts && opts.keep)) window.crmClients.load();
+      if (key === 'cab') window.crmCab.home();
+    },
+    openDeal: function (id) { window.crmApp.show('feed', { keep: true }); window.crmDeals.open(id); }
+  };
   window.addEventListener('load', function () {
     var app = opsEl('appContent');
-    CRM_PANELS.forEach(function (c) {
-      if (app && !opsEl(c.id)) {
-        var p = document.createElement('div');
-        p.id = c.id; p.style.display = 'none'; p.innerHTML = c.html;
-        app.appendChild(p);
-      }
+    if (!app || opsEl('crmTabbar')) return;
+    var calcTab = document.createElement('div');
+    calcTab.id = 'crmTab_calc';
+    while (app.firstChild) calcTab.appendChild(app.firstChild);
+    app.appendChild(calcTab);
+    [['crmTab_feed', DEALS_PANEL], ['crmTab_clients', CLIENTS_PANEL], ['crmTab_cab', CAB_PANEL]].forEach(function (x) {
+      var d = document.createElement('div');
+      d.id = x[0]; d.style.display = 'none'; d.innerHTML = x[1];
+      app.appendChild(d);
     });
-    var origNav = window.buildNav, origTab = window.switchTab;
+    [['crmOpsPanel', OPS_PANEL], ['crmStPanel', ST_PANEL]].forEach(function (x) {
+      var d = document.createElement('div');
+      d.id = x[0]; d.style.display = 'none';
+      d.innerHTML = '<button type="button" style="width:auto;margin:0 0 8px;padding:6px 12px;background:#eee;color:#333;" onclick="crmCab.home()">← Кабинет</button>' + x[1];
+      app.appendChild(d);
+    });
+    var bar = document.createElement('div');
+    bar.id = 'crmTabbar';
+    bar.style.cssText = 'position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #ddd;z-index:50;padding-bottom:env(safe-area-inset-bottom);';
+    bar.style.display = 'none';
+    bar.innerHTML = CRM_TABS.map(function (t) {
+      return '<button type="button" id="crmTabBtn_' + t.key + '" onclick="crmApp.show(\'' + t.key + '\')" ' +
+        'style="flex:1;margin:0;padding:7px 0 6px;background:none;border:none;color:#777;font-size:11px;cursor:pointer;">' +
+        '<div style="font-size:19px;line-height:1.2;">' + t.icon + '</div>' + t.label + '</button>';
+    }).join('');
+    app.appendChild(bar);
+    app.style.paddingBottom = '70px';
+    var origNav = window.buildNav;
     if (typeof origNav === 'function') window.buildNav = function () {
       origNav.apply(this, arguments);
-      var sel = opsEl('navMenu');
-      if (!sel || window.role !== 'owner') return;
-      CRM_PANELS.forEach(function (c) {
-        if (!sel.querySelector('option[value="' + c.key + '"]')) {
-          var op = document.createElement('option'); op.value = c.key; op.textContent = c.title; sel.appendChild(op);
-        }
-      });
-    };
-    if (typeof origTab === 'function') window.switchTab = function (m) {
-      var hit = CRM_PANELS.filter(function (c) { return c.key === m; })[0];
-      CRM_PANELS.forEach(function (c) { var el = opsEl(c.id); if (el) el.style.display = 'none'; });
-      if (hit && window.role === 'owner' && opsEl(hit.id)) {
-        BASE_PANELS.forEach(function (id) { var el = opsEl(id); if (el) el.style.display = 'none'; });
-        opsEl(hit.id).style.display = 'block';
-        var sel = opsEl('navMenu'); if (sel) sel.value = hit.key;
-        hit.load();
-        return;
-      }
-      return origTab.apply(this, arguments);
+      var b = opsEl('crmTabbar');
+      if (b) b.style.display = 'flex';
+      if (!crmCurTab) window.crmApp.show('feed');
+      else if (crmCurTab === 'cab') window.crmCab.home();
     };
   });
 })();
