@@ -320,6 +320,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     opsEl('crmStInitial').checked = !!(s && s.initial);
     opsEl('crmStFinal').checked = !!(s && s.final);
     opsEl('crmStTimer').checked = !!(s && s.timer);
+    opsEl('crmStAsks').checked = !!(s && s.asksDate);
     opsEl('crmStNew').value = s && s.minNew ? s.minNew : '';
     opsEl('crmStRet').value = s && s.minRet ? s.minRet : '';
     opsEl('crmStFormTitle').textContent = s ? 'Изменить статус «' + s.name + '»' : 'Новый статус';
@@ -339,6 +340,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     save: function () {
       var body = { id: opsEl('crmStId').value, name: opsEl('crmStName').value, color: opsEl('crmStColor').value,
         initial: !!opsEl('crmStInitial').checked, 'final': !!opsEl('crmStFinal').checked, timer: !!opsEl('crmStTimer').checked,
+        asksDate: !!opsEl('crmStAsks').checked,
         minNew: opsEl('crmStNew').value, minRet: opsEl('crmStRet').value };
       stMsg('Сохраняю…');
       stCall('/access/statuses/save', body, function (r) {
@@ -369,6 +371,8 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     '<label style="display:flex;align-items:center;gap:8px;margin-top:10px;"><input type="checkbox" id="crmStInitial" style="width:auto;margin:0;"> Начальный — сюда попадают новые клиенты</label>' +
     '<label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="crmStFinal" style="width:auto;margin:0;"> Конечный — сделка уходит из ленты</label>' +
     '<label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="crmStTimer" style="width:auto;margin:0;" onchange="crmSt.timer()"> Таймер ожидания ответа</label>' +
+    '<label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="crmStAsks" style="width:auto;margin:0;"> При переводе в статус — спросить дату и время обмена</label>' +
+    '<div class="help" style="margin:2px 0 0 26px;">Когда время наступит, бот напомнит оператору и сам отправит клиенту первое сообщение — своё или шаблон «Запланированный обмен» из заготовок</div>' +
     '<div id="crmStTimerBox" style="display:none;"><label>Минут для нового клиента</label><input type="text" id="crmStNew" inputmode="numeric" placeholder="1">' +
     '<label>Минут для действующего клиента</label><input type="text" id="crmStRet" inputmode="numeric" placeholder="3"></div>' +
     '<button type="button" class="btn-calc" onclick="crmSt.save()">Сохранить</button>' +
@@ -392,8 +396,14 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     var col = d.overdue ? 'background:#ffebee;color:#c62828;' : 'background:#fff8e1;color:#8d6e00;';
     return ' <span style="font-size:11px;padding:1px 6px;border-radius:10px;' + col + '">ждёт ' + opsEsc(d.waitMin) + ' мин</span>';
   }
+  window.crmTgOpen = function (u) {
+    try {
+      if (window.Telegram && Telegram.WebApp && Telegram.WebApp.openTelegramLink) { Telegram.WebApp.openTelegramLink(u); return false; }
+    } catch (e) {}
+    return true;
+  };
   function dlClientLine(d) {
-    return opsEsc(d.client || d.name || '') + (d.username ? ' <span style="color:#777;">@' + opsEsc(d.username) + '</span>' : '') +
+    return opsEsc(d.client || d.name || '') + (d.username ? ' <a href="https://t.me/' + opsEsc(d.username) + '" onclick="event.stopPropagation();return crmTgOpen(this.href)" style="color:#4a86e8;text-decoration:none;">@' + opsEsc(d.username) + '</a>' : '') +
       (d.flagged ? ' <span title="LOLS">⚠️</span>' : '') + (d.verified ? ' <span title="верифицирован">✅</span>' : '');
   }
   var dlDealId = null;
@@ -426,9 +436,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
             '</div>';
         }).join('') + '</div>';
     }).join('');
-    box.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;">' +
-      '<div class="help" style="margin:0;">Обновлено ' + opsEsc((res && res.at) || '') + '</div>' +
-      '<button type="button" style="width:auto;margin:0;padding:6px 12px;background:#eee;color:#333;" onclick="crmDeals.load()">Обновить</button></div>' +
+    box.innerHTML = '<div class="help" style="margin:0;">Обновляется само · ' + opsEsc((res && res.at) || '') + '</div>' +
       (total ? html : '<div class="help" style="margin-top:12px;">Сделок пока нет. Как только клиент напишет на аккаунт обменника, сделка появится здесь.</div>');
   }
   function dlRenderCard(res) {
@@ -482,9 +490,11 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       '<div id="crmDlOpMsg" style="margin-top:2px;"></div>' +
       '<div class="help" style="margin-top:2px;">Связывает сделку с операцией калькулятора: из привязки считается статистика клиента в USDT. Очистите поле и нажмите «Привязать», чтобы отвязать.</div>' +
       '<h3 style="margin:12px 0 4px;">Статус</h3>' +
-      '<select id="crmDlStatus">' + (res.statuses || []).map(function (s) {
-        return '<option value="' + opsEsc(s.id) + '"' + (s.id === res.statusId ? ' selected' : '') + '>' + opsEsc(s.name) + '</option>';
+      (res.scheduledAt ? '<div style="border:1px solid #90caf9;background:#e3f2fd;color:#0d47a1;border-radius:8px;padding:8px 10px;margin:8px 0;font-size:13px;">📅 Запланированный обмен: <b>' + opsEsc(res.scheduledAt) + '</b>' + (res.scheduledText ? '<div style="margin-top:4px;color:#333;">Первое сообщение: ' + opsEsc(res.scheduledText) + '</div>' : '<div style="margin-top:4px;color:#555;">Первым сообщением уйдёт шаблон</div>') + '</div>' : '') +
+      '<select id="crmDlStatus" onchange="crmDeals.statusPick()">' + (res.statuses || []).map(function (s) {
+        return '<option value="' + opsEsc(s.id) + '" data-asks="' + (s.asksDate ? '1' : '0') + '"' + (s.id === res.statusId ? ' selected' : '') + '>' + opsEsc(s.name) + '</option>';
       }).join('') + '</select>' +
+      '<div id="crmDlSched"></div>' +
       '<button type="button" class="btn-calc" onclick="crmDeals.move()">Перевести</button>' +
       '<div id="crmDlMsg" style="margin-top:6px;"></div></div>' +
       '<div class="card"><h3 style="margin:0 0 6px;">Переписка</h3>' +
@@ -509,22 +519,54 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
         dlRenderFeed(res);
       }, function (e) { var b = opsEl('crmDlFeed'); if (b) b.innerHTML = '<div class="help">Не получилось загрузить ленту: ' + opsEsc(String((e && e.message) || e)) + '</div>'; });
     },
-    open: function (id) {
+    open: function (id, quiet) {
       dlDealId = id;
       dlShow('card');
       var c = opsEl('crmDlCard');
-      if (c) c.innerHTML = '<div class="help">Загружаю карточку…</div>';
+      if (c && !quiet) c.innerHTML = '<div class="help">Загружаю карточку…</div>';
       crmFetch('/crm/deal', { id: id }, 'POST', function (res) {
-        if (res && res.error) { if (c) c.innerHTML = '<button type="button" style="width:auto;margin:0 0 8px;padding:6px 12px;background:#eee;color:#333;" onclick="crmDeals.back()">← Лента</button><div class="help">' + opsEsc(res.error) + '</div>'; return; }
+        if (res && res.error) { if (c && !quiet) c.innerHTML = '<button type="button" style="width:auto;margin:0 0 8px;padding:6px 12px;background:#eee;color:#333;" onclick="crmDeals.back()">← Лента</button><div class="help">' + opsEsc(res.error) + '</div>'; return; }
+        if (res && res.error) return;
+        var keepReply = opsEl('crmDlReply') ? opsEl('crmDlReply').value : '';
+        var keepOp = opsEl('crmDlOpNum') ? opsEl('crmDlOpNum').value : null;
         dlRenderCard(res);
-      }, function (e) { if (c) c.innerHTML = '<div class="help">Не получилось: ' + opsEsc(String((e && e.message) || e)) + '</div>'; });
+        if (keepReply && opsEl('crmDlReply')) opsEl('crmDlReply').value = keepReply;
+        if (quiet && keepOp !== null && opsEl('crmDlOpNum')) opsEl('crmDlOpNum').value = keepOp;
+      }, function (e) { if (c && !quiet) c.innerHTML = '<div class="help">Не получилось: ' + opsEsc(String((e && e.message) || e)) + '</div>'; });
     },
     back: function () { window.crmDeals.load(); },
+    statusPick: function () {
+      var sel = opsEl('crmDlStatus'), box = opsEl('crmDlSched');
+      if (!sel || !box) return;
+      var opt = sel.options && sel.options[sel.selectedIndex];
+      if (opt && opt.getAttribute('data-asks') === '1') {
+        if (box.innerHTML) return;
+        box.innerHTML = '<label style="margin-top:8px;">Дата и время обмена</label>' +
+          '<input type="datetime-local" id="crmDlSchedAt" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:8px;">' +
+          '<label>Первое сообщение клиенту в это время</label>' +
+          '<textarea id="crmDlSchedText" rows="2" placeholder="Пусто — уйдёт шаблон «Запланированный обмен»" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:8px;font:inherit;resize:vertical;"></textarea>' +
+          '<div class="help" style="margin-top:2px;">Когда время наступит, бот напомнит вам и сам напишет клиенту</div>';
+      } else {
+        box.innerHTML = '';
+      }
+    },
     move: function () {
       var sel = opsEl('crmDlStatus');
       if (!sel || !dlDealId) return;
+      var body = { id: dlDealId, statusId: sel.value };
+      var opt = sel.options && sel.options[sel.selectedIndex];
+      if (opt && opt.getAttribute('data-asks') === '1') {
+        var at = opsEl('crmDlSchedAt');
+        if (!at) { window.crmDeals.statusPick(); dlMsg('Укажите дату и время обмена', true); return; }
+        if (!at.value) { dlMsg('Укажите дату и время обмена', true); return; }
+        var d = new Date(at.value);
+        if (isNaN(d.getTime())) { dlMsg('Дата не распозналась — выберите её в календаре', true); return; }
+        body.scheduledAt = d.toISOString();
+        var tx = opsEl('crmDlSchedText');
+        body.scheduledText = tx ? String(tx.value || '') : '';
+      }
       dlMsg('Перевожу…');
-      crmFetch('/crm/deal/status', { id: dlDealId, statusId: sel.value }, 'POST', function (res) {
+      crmFetch('/crm/deal/status', body, 'POST', function (res) {
         if (res && res.error) { dlMsg(res.error, true); return; }
         window.crmDeals.open(dlDealId);
       }, function (e) { dlMsg('Не получилось: ' + String((e && e.message) || e), true); });
@@ -775,6 +817,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
         box.innerHTML = '<button type="button" style="width:auto;margin:0 0 8px;padding:6px 12px;background:#eee;color:#333;" onclick="crmClients.load()">← Клиенты</button>' +
           '<div style="font-size:17px;">' + dlClientLine(c) + '</div>' +
           '<div style="font-size:12px;color:#777;">ID ' + opsEsc(c.tgId || '') + (c.phone ? ' · ' + opsEsc(c.phone) : '') + ' · первый раз: ' + opsEsc(c.firstSeen || '') + '</div>' +
+          ((res.deals || []).length ? '<button type="button" class="btn-calc" style="margin-top:8px;" onclick="crmApp.openDeal(\'' + opsEsc(res.deals[0].id) + '\')">✉️ Написать клиенту</button>' : '') +
           statRows +
           '<h3 style="margin:12px 0 4px;">Проверка</h3>' + lolsLine +
           '<button type="button" class="btn-calc" id="crmClLolsBtn" onclick="crmClients.lols()">Перепроверить в LOLS</button>' +
@@ -944,6 +987,19 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     },
     openDeal: function (id) { window.crmApp.show('feed', { keep: true }); window.crmDeals.open(id); }
   };
+  function crmAutoTick() {
+    if (document.hidden || crmCurTab !== 'feed') return;
+    var ae = document.activeElement;
+    if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
+    var sch = opsEl('crmDlSched');
+    if (sch && sch.innerHTML) return;
+    var off = opsEl('crmDlOffer');
+    if (off && off.querySelector && off.querySelector('textarea,input')) return;
+    if (dlDealId) window.crmDeals.open(dlDealId, true);
+    else window.crmDeals.load();
+  }
+  if (typeof setInterval === 'function') setInterval(crmAutoTick, 10000);
+  if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', function () { if (!document.hidden) crmAutoTick(); });
   window.addEventListener('load', function () {
     var app = opsEl('appContent');
     if (!app || opsEl('crmTabbar')) return;
@@ -1176,7 +1232,8 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
 <div style="text-align:center;margin-bottom:12px;"><span id="roleLabel" style="font-size:12px;color:#888;"></span> <button type="button" class="link-btn" id="btnLogout" style="margin:0;" onclick="logout()">Выйти</button></div>
 
 <label for="navMenu" style="font-size:12px;color:#888;">Раздел</label>
-<select id="navMenu" onchange="switchTab(this.value)" style="margin-bottom:12px;"></select>
+<select id="navMenu" onchange="navPick(this.value)" style="margin-bottom:4px;"></select>
+<select id="navSub" onchange="switchTab(this.value)" style="display:none;margin-bottom:12px;"></select>
 
 <div class="tabs" id="tabsBar" style="display:none;">
   <div class="tab active" id="tabDirect" onclick="switchTab('direct')">Прямой</div>
@@ -2548,40 +2605,92 @@ window.onload = function() {
   if ((v === 'yes' || v === 'operator') && p) applyRole('operator', p);
 };
 
-var NAV_SECTIONS = [
-  { id: 'direct',   label: 'Калькулятор',    roles: ['op', 'senior', 'owner'] },
-  { id: 'rates',    label: 'Курсы',          roles: ['op', 'senior', 'owner'] },
-  { id: 'done',     label: 'Завершённые операции', roles: ['op', 'senior', 'owner'] },
-  { id: 'withdraw', label: 'Вывод',          roles: ['owner'] },
-  { id: 'edit',     label: 'Правка',         roles: ['senior', 'owner'] },
-  { id: 'cash2',    label: 'Закрытие кассы', roles: ['op', 'senior', 'owner'] },
-  { id: 'review',   label: 'Отзыв',          roles: ['op', 'senior', 'owner'] },
-  { id: 'raif',     label: 'Хвосты',         roles: ['owner'] },
-  { id: 'tailsrun', label: 'Провести хвосты', roles: ['owner'] },
-  { id: 'adj',      label: 'Бонусы и штрафы', roles: ['owner'] },
-  { id: 'rbonus',   label: 'Отзывы за месяц', roles: ['owner'] },
-  { id: 'feem',     label: 'Комиссия за месяц', roles: ['owner'] },
-  { id: 'cmov',     label: 'Движения по крипте', roles: ['owner'] },
-  { id: 'reopen',   label: 'Открыть день',   roles: ['owner'] },
-  { id: 'resolve',  label: 'Разрешение закрытия кассы', roles: ['owner'] },
-  { id: 'zp',       label: 'ЗП',             roles: ['owner'] }
+var NAV_GROUPS = [
+  { id: 'calc', label: 'Калькулятор', items: [
+    { id: 'direct', label: 'Калькулятор', roles: ['op', 'senior', 'owner'] } ] },
+  { id: 'cash', label: 'Касса', items: [
+    { id: 'cash2', label: 'Закрытие кассы', roles: ['op', 'senior', 'owner'] },
+    { id: 'withdraw', label: 'Вывод', roles: ['owner'] },
+    { id: 'edit', label: 'Правка', roles: ['senior', 'owner'] },
+    { id: 'done', label: 'Завершённые операции', roles: ['op', 'senior', 'owner'] },
+    { id: 'resolve', label: 'Разрешение закрытия кассы', roles: ['owner'] } ] },
+  { id: 'tails', label: 'Хвосты', items: [
+    { id: 'raif', label: 'Хвосты', roles: ['owner'] },
+    { id: 'tailsrun', label: 'Провести хвосты', roles: ['owner'] },
+    { id: 'cmov', label: 'Движения по крипте', roles: ['owner'] } ] },
+  { id: 'staff', label: 'Сотрудники', items: [
+    { id: 'adj', label: 'Бонусы и штрафы', roles: ['owner'] },
+    { id: 'rbonus', label: 'Отзывы за месяц', roles: ['owner'] },
+    { id: 'feem', label: 'Комиссия за месяц', roles: ['owner'] },
+    { id: 'zp', label: 'ЗП', roles: ['owner'] } ] },
+  { id: 'settings', label: 'Настройки', items: [
+    { id: 'rates', label: 'Курсы', roles: ['op', 'senior', 'owner'] },
+    { id: 'reopen', label: 'Открыть день', roles: ['owner'] } ] },
+  { id: 'review', label: 'Отзыв', items: [
+    { id: 'review', label: 'Отзыв', roles: ['op', 'senior', 'owner'] } ] }
 ];
 
 function navRole() { return role === 'senior' ? 'senior' : (role === 'owner' ? 'owner' : 'op'); }
 
+function navGroupsFor() {
+  var r = navRole();
+  var out = [];
+  NAV_GROUPS.forEach(function (grp) {
+    var items = grp.items.filter(function (s) { return s.roles.indexOf(r) !== -1; });
+    if (items.length) out.push({ id: grp.id, label: grp.label, items: items });
+  });
+  return out;
+}
+
 function buildNav() {
   var sel = document.getElementById('navMenu');
   if (!sel) return;
-  var r = navRole();
-  sel.innerHTML = NAV_SECTIONS.filter(function (s) { return s.roles.indexOf(r) !== -1; })
-    .map(function (s) { return '<option value="' + s.id + '">' + escHtml(s.label) + '</option>'; }).join('');
+  sel.innerHTML = navGroupsFor().map(function (grp) {
+    var one = grp.items.length === 1;
+    return '<option value="' + (one ? grp.items[0].id : 'g:' + grp.id) + '">' + escHtml(one ? grp.items[0].label : grp.label) + '</option>';
+  }).join('');
+  navSubBuild(null);
+}
+
+function navSubBuild(grp, cur) {
+  var sub = document.getElementById('navSub');
+  if (!sub) return;
+  if (!grp) { sub.style.display = 'none'; sub.innerHTML = ''; return; }
+  sub.innerHTML = grp.items.map(function (s) {
+    return '<option value="' + s.id + '"' + (s.id === cur ? ' selected' : '') + '>' + escHtml(s.label) + '</option>';
+  }).join('');
+  sub.style.display = 'block';
+}
+
+function navPick(v) {
+  if (String(v).indexOf('g:') === 0) {
+    var gid = String(v).slice(2);
+    var grp = navGroupsFor().filter(function (x) { return x.id === gid; })[0];
+    if (!grp) return;
+    navSubBuild(grp, grp.items[0].id);
+    switchTab(grp.items[0].id);
+  } else {
+    navSubBuild(null);
+    switchTab(v);
+  }
 }
 
 function navSync(m) {
   var sel = document.getElementById('navMenu');
   if (!sel) return;
   var want = (m === 'reverse') ? 'direct' : m;
-  for (var i = 0; i < sel.options.length; i++) if (sel.options[i].value === want) { sel.selectedIndex = i; return; }
+  var groups = navGroupsFor();
+  for (var i = 0; i < groups.length; i++) {
+    var grp = groups[i];
+    for (var j = 0; j < grp.items.length; j++) {
+      if (grp.items[j].id !== want) continue;
+      var one = grp.items.length === 1;
+      var val = one ? grp.items[0].id : 'g:' + grp.id;
+      for (var k = 0; k < sel.options.length; k++) if (sel.options[k].value === val) { sel.selectedIndex = k; break; }
+      navSubBuild(one ? null : grp, want);
+      return;
+    }
+  }
 }
 
 function switchTab(m) {
