@@ -799,10 +799,16 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
         var lolsStyle = c.flagged
           ? 'border:1px solid #ef9a9a;background:#ffebee;color:#b71c1c;'
           : (c.lolsChecked ? 'border:1px solid #a5d6a7;background:#e8f5e9;color:#1b5e20;' : 'border:1px solid #e0e0e0;background:#f5f5f5;color:#555;');
-        var lolsLine = c.lolsChecked && c.lols
+        var lolsFullBox = c.lolsFull
+          ? '<div style="margin-top:6px;color:#222;background:#fff;border:1px solid rgba(0,0,0,.08);border-radius:6px;padding:8px;white-space:pre-wrap;word-break:break-word;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">' + opsEsc(c.lolsFull) + '</div>' +
+            '<div style="font-size:11px;color:#777;margin-top:4px;">Полный профиль из LOLS-бота · ' + opsEsc(c.lolsFullAt || '') + '</div>'
+          : '';
+        var lolsLine = (c.lolsChecked && c.lols) || c.lolsFull
           ? '<details style="' + lolsStyle + 'border-radius:8px;padding:8px 10px;font-size:13px;">' +
-            '<summary style="cursor:pointer;">' + lolsHead + (c.lolsAt ? ' · ' + opsEsc(c.lolsAt) : '') + ' <span style="font-weight:normal;opacity:.7;">▾ вся сводка</span></summary>' +
-            '<div style="margin-top:6px;color:#333;">' + clLolsBody(c.lols) + '</div></details>'
+            '<summary style="cursor:pointer;">' + lolsHead + (c.lolsAt ? ' · ' + opsEsc(c.lolsAt) : '') + ' <span style="font-weight:normal;opacity:.7;">▾ ' + (c.lolsFull ? 'полный профиль' : 'вся сводка') + '</span></summary>' +
+            (lolsFullBox || ('<div style="margin-top:6px;color:#333;">' + clLolsBody(c.lols) + '</div>' +
+              '<div style="font-size:11px;color:#777;margin-top:4px;">Полный профиль появится после «Перепроверить в LOLS», когда сервер с Telegram-клиентом на связи</div>')) +
+            '</details>'
           : '<div style="' + lolsStyle + 'border-radius:8px;padding:8px 10px;font-size:13px;">' + lolsHead + (c.lolsAt ? ' · ' + opsEsc(c.lolsAt) : '') + '</div>';
         var verLine = c.verified
           ? '<div style="font-size:13px;margin-top:6px;">Верификация: пройдена' + (c.verifiedAt ? ' ' + opsEsc(c.verifiedAt) : '') + ' <button type="button" style="width:auto;margin:0 0 0 8px;padding:4px 10px;background:#eee;color:#333;" onclick="crmClients.verify(false)">Снять</button></div>'
@@ -833,19 +839,46 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
               '<div style="display:flex;justify-content:space-between;font-size:12px;color:#888;"><span>' + opsEsc(d.number) + (d.city === 'Нячанг' ? ' · Нячанг' : '') + '</span><span>' + opsEsc(d.at) + '</span></div>' +
               '<div style="font-size:14px;">' + opsEsc(d.status) + (d.amount ? ' · ' + opsEsc(dlFmtAmount(d.amount)) + ' ' + opsEsc(d.currency) : '') + (d.operation ? ' · оп. ' + opsEsc(d.operation) : '') + '</div></div>';
           }).join('') || '<div class="help">Сделок ещё нет</div>');
+        if (clFlash) {
+          var fm = opsEl('crmClLolsMsg');
+          if (fm) { fm.style.color = clFlash.bad ? '#c62828' : '#2e7d32'; fm.textContent = clFlash.t; }
+          clFlash = null;
+        }
       }, function (e) { if (box) box.innerHTML = '<div class="help">Не получилось: ' + opsEsc(String((e && e.message) || e)) + '</div>'; });
     },
     lols: function () {
       var m = opsEl('crmClLolsMsg'), btn = opsEl('crmClLolsBtn');
       if (!clClient) return;
-      function note(t, bad) { if (m) { m.style.color = bad ? '#c62828' : '#2e7d32'; m.textContent = t || ''; } }
+      var cid = clClient.id, tg = clClient.tgId;
+      function note(t, bad) { var mm = opsEl('crmClLolsMsg') || m; if (mm) { mm.style.color = bad ? '#c62828' : '#2e7d32'; mm.textContent = t || ''; } }
       if (btn) btn.disabled = true;
       note('Проверяю…');
-      crmFetch('/crm/lols', { clientId: clClient.id, tgId: clClient.tgId }, 'POST', function (r) {
-        if (btn) btn.disabled = false;
-        if (r && r.error) { note(r.error, true); return; }
-        note(r.flagged ? 'В базе подозрительных! Верификация до реквизитов' : 'Чисто', r.flagged);
-        window.crmClients.open(clClient.id);
+      crmFetch('/crm/lols', { clientId: cid, tgId: tg }, 'POST', function (r) {
+        if (r && r.error) { if (btn) btn.disabled = false; note(r.error, true); return; }
+        crmFetch('/crm/lols/full', { tgId: tg }, 'POST', function (j) {
+          if (!j || j.error || !j.jobId) {
+            clFlash = { t: 'Краткая сводка обновлена. Полный профиль: ' + ((j && j.error) || 'сервер не принял запрос'), bad: true };
+            window.crmClients.open(cid);
+            return;
+          }
+          note('Запросил полный профиль у LOLS-бота…');
+          var tries = 0;
+          function poll() {
+            tries += 1;
+            crmFetch('/crm/vps/job', { jobId: j.jobId }, 'POST', function (s) {
+              if (s && s.status === 'done') { clFlash = { t: 'Полный профиль получен' }; window.crmClients.open(cid); return; }
+              if (s && s.status === 'error') { clFlash = { t: 'Полный профиль не пришёл: ' + (s.error || 'ошибка'), bad: true }; window.crmClients.open(cid); return; }
+              if (s && s.status === 'new' && !s.online && tries >= 8) {
+                if (btn) btn.disabled = false;
+                note('Сервер с Telegram-клиентом не на связи. Краткая сводка обновлена, полный профиль подтянется, когда сервер оживёт', true);
+                return;
+              }
+              if (tries >= 40) { if (btn) btn.disabled = false; note('LOLS-бот отвечает слишком долго — загляните в карточку позже', true); return; }
+              setTimeout(poll, 2500);
+            }, function () { if (tries < 40) setTimeout(poll, 2500); });
+          }
+          setTimeout(poll, 2000);
+        }, function (e) { clFlash = { t: 'Краткая сводка обновлена, полный профиль не запросился: ' + String((e && e.message) || e), bad: true }; window.crmClients.open(cid); });
       }, function (e) { if (btn) btn.disabled = false; note('Не получилось: ' + String((e && e.message) || e), true); });
     },
     verify: function (on) {
@@ -868,6 +901,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     }
   };
   var clClient = null;
+  var clFlash = null;
   var CH_PANEL = '<div class="card"><h3>Каналы заявок</h3>' +
     '<div class="help">Куда бот отправляет согласованные заявки. Чтобы чат появился в списке, добавьте бота в канал и напишите там любое сообщение с упоминанием бота, например /here@crm_iznutri_bot.</div>' +
     '<div id="crmChBody"><div class="help">Загружаю…</div></div></div>';
