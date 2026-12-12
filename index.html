@@ -475,7 +475,12 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       ' · сделок: ' + opsEsc(cl.dealsCount || 1) + ' · первый раз: ' + opsEsc(cl.firstSeen || '') + '</div>' +
       lols + (cl.note ? '<div style="font-size:13px;background:#fffde7;border-radius:6px;padding:6px 8px;margin:6px 0;">📝 ' + opsEsc(cl.note) + '</div>' : '') +
       (svRows ? '<h3 style="margin:10px 0 4px;">Заявка</h3>' + svRows : '') +
-      (res.operation ? '<div style="font-size:13px;margin-top:4px;"><span style="color:#777;">Номер операции:</span> ' + opsEsc(res.operation) + '</div>' : '') +
+      '<div style="font-size:13px;margin-top:6px;"><span style="color:#777;">Операция в реестре:</span></div>' +
+      '<div style="display:flex;gap:6px;align-items:center;margin-top:2px;">' +
+      '<input type="text" id="crmDlOpNum" placeholder="напр. 11-39" value="' + opsEsc(res.operation || '') + '" style="flex:1;margin:0;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:8px;">' +
+      '<button type="button" class="btn-calc" style="width:auto;margin:0;padding:8px 12px;" onclick="crmDeals.opLink()">Привязать</button></div>' +
+      '<div id="crmDlOpMsg" style="margin-top:2px;"></div>' +
+      '<div class="help" style="margin-top:2px;">Связывает сделку с операцией калькулятора: из привязки считается статистика клиента в USDT. Очистите поле и нажмите «Привязать», чтобы отвязать.</div>' +
       '<h3 style="margin:12px 0 4px;">Статус</h3>' +
       '<select id="crmDlStatus">' + (res.statuses || []).map(function (s) {
         return '<option value="' + opsEsc(s.id) + '"' + (s.id === res.statusId ? ' selected' : '') + '>' + opsEsc(s.name) + '</option>';
@@ -523,6 +528,16 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
         if (res && res.error) { dlMsg(res.error, true); return; }
         window.crmDeals.open(dlDealId);
       }, function (e) { dlMsg('Не получилось: ' + String((e && e.message) || e), true); });
+    },
+    opLink: function () {
+      var inp = opsEl('crmDlOpNum'), m = opsEl('crmDlOpMsg');
+      if (!inp || !dlDealId) return;
+      function note(t, bad) { if (m) { m.style.color = bad ? '#c62828' : '#2e7d32'; m.textContent = t || ''; } }
+      note('Привязываю…');
+      crmFetch('/crm/deal/operation', { id: dlDealId, opNum: String(inp.value || '') }, 'POST', function (r) {
+        if (r && r.error) { note(r.error, true); return; }
+        note(r.cleared ? 'Отвязано' : 'Привязано: ' + (r.opNum || '') + (r.usdt ? ' · ' + dlFmtAmount(r.usdt) + ' USDT' : ' (сумма появится после расчёта операции)'));
+      }, function (e) { note('Не получилось: ' + String((e && e.message) || e), true); });
     },
     offer: function () {
       var box = opsEl('crmDlOffer');
@@ -714,23 +729,76 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
         if (!box) return;
         if (res && res.error) { box.innerHTML = '<div class="help">' + opsEsc(res.error) + '</div>'; return; }
         var c = res.client || {};
-        var lols = c.flagged
-          ? '<div style="border:1px solid #ef9a9a;background:#ffebee;color:#b71c1c;border-radius:8px;padding:8px 10px;margin:8px 0;font-size:13px;">⚠️ <b>LOLS: аккаунт в базе подозрительных.</b>' + (c.lolsAt ? ' Проверка: ' + opsEsc(c.lolsAt) : '') + '</div>'
-          : (c.lolsAt ? '<div style="font-size:12px;color:#2e7d32;margin:4px 0;">LOLS: чисто (' + opsEsc(c.lolsAt) + ')' + (c.verified ? ' · верифицирован' : '') + '</div>' : '');
+        clClient = c;
+        var st = res.stats || {};
+        var lolsLine = c.flagged
+          ? '<div style="border:1px solid #ef9a9a;background:#ffebee;color:#b71c1c;border-radius:8px;padding:8px 10px;font-size:13px;">⚠️ <b>LOLS: аккаунт в базе подозрительных.</b> До выдачи реквизитов — верификация.' + (c.lolsAt ? '<div style="color:#8d3b3b;margin-top:2px;">Проверка: ' + opsEsc(c.lolsAt) + '</div>' : '') + '</div>'
+          : (c.lolsChecked
+            ? '<div style="border:1px solid #a5d6a7;background:#e8f5e9;color:#1b5e20;border-radius:8px;padding:8px 10px;font-size:13px;">🟢 <b>LOLS: чисто.</b> Проверка: ' + opsEsc(c.lolsAt) + '</div>'
+            : '<div style="border:1px solid #e0e0e0;background:#f5f5f5;color:#555;border-radius:8px;padding:8px 10px;font-size:13px;">⚪ <b>LOLS: ещё не проверялся.</b></div>');
+        var verLine = c.verified
+          ? '<div style="font-size:13px;margin-top:6px;">Верификация: пройдена' + (c.verifiedAt ? ' ' + opsEsc(c.verifiedAt) : '') + ' <button type="button" style="width:auto;margin:0 0 0 8px;padding:4px 10px;background:#eee;color:#333;" onclick="crmClients.verify(false)">Снять</button></div>'
+          : '<div style="font-size:13px;margin-top:6px;">Верификация: не отмечена <button type="button" style="width:auto;margin:0 0 0 8px;padding:4px 10px;background:#eee;color:#333;" onclick="crmClients.verify(true)">Отметить пройденной</button></div>';
+        var statRows = '<h3 style="margin:12px 0 4px;">Статистика</h3>' +
+          '<div style="font-size:14px;"><b>Обменов: ' + opsEsc(st.ops || 0) + '</b>' +
+          (Number(st.ops) ? ' на <b>' + opsEsc(dlFmtAmount(st.usdt || 0)) + ' USDT</b>' : '') +
+          (Number(st.opsNoUsdt) ? ' <span style="color:#8d6e00;">(по ' + opsEsc(st.opsNoUsdt) + ' из них сумма ещё не посчитана)</span>' : '') + '</div>' +
+          '<div style="font-size:13px;color:#555;">Сделок в CRM: ' + opsEsc(st.deals || 0) + ' · закрыто: ' + opsEsc(st.dealsClosed || 0) +
+          (st.lastOp ? ' · последний обмен: ' + opsEsc(st.lastOp) : '') + '</div>' +
+          (Number(st.deals) && !Number(st.ops) ? '<div class="help" style="margin-top:2px;">Сумма считается по операциям, привязанным к сделкам (поле «№ операции» в карточке сделки)</div>' : '');
         box.innerHTML = '<button type="button" style="width:auto;margin:0 0 8px;padding:6px 12px;background:#eee;color:#333;" onclick="crmClients.load()">← Клиенты</button>' +
           '<div style="font-size:17px;">' + dlClientLine(c) + '</div>' +
           '<div style="font-size:12px;color:#777;">ID ' + opsEsc(c.tgId || '') + (c.phone ? ' · ' + opsEsc(c.phone) : '') + ' · первый раз: ' + opsEsc(c.firstSeen || '') + '</div>' +
-          lols + (c.note ? '<div style="font-size:13px;background:#fffde7;border-radius:6px;padding:6px 8px;margin:6px 0;">📝 ' + opsEsc(c.note) + '</div>' : '') +
+          statRows +
+          '<h3 style="margin:12px 0 4px;">Проверка</h3>' + lolsLine +
+          '<button type="button" class="btn-calc" id="crmClLolsBtn" onclick="crmClients.lols()">Перепроверить в LOLS</button>' +
+          '<div id="crmClLolsMsg" style="margin-top:4px;"></div>' + verLine +
+          '<h3 style="margin:12px 0 4px;">Заметка</h3>' +
+          '<textarea id="crmClNote" rows="2" placeholder="Заметка оператора…" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:8px;font:inherit;resize:vertical;">' + opsEsc(c.note || '') + '</textarea>' +
+          '<button type="button" class="btn-calc" onclick="crmClients.note()">Сохранить заметку</button>' +
+          '<div id="crmClNoteMsg" style="margin-top:4px;"></div>' +
           '<h3 style="margin:12px 0 4px;">Сделки</h3>' +
           ((res.deals || []).map(function (d) {
             return '<div onclick="crmApp.openDeal(\'' + opsEsc(d.id) + '\')" style="border:1px solid #e1e4e8;border-left:4px solid ' + opsEsc(d.color || '#ccc') +
               ';border-radius:8px;background:#fff;padding:8px 10px;margin:8px 0;cursor:pointer;">' +
               '<div style="display:flex;justify-content:space-between;font-size:12px;color:#888;"><span>' + opsEsc(d.number) + (d.city === 'Нячанг' ? ' · Нячанг' : '') + '</span><span>' + opsEsc(d.at) + '</span></div>' +
-              '<div style="font-size:14px;">' + opsEsc(d.status) + (d.amount ? ' · ' + opsEsc(dlFmtAmount(d.amount)) + ' ' + opsEsc(d.currency) : '') + '</div></div>';
+              '<div style="font-size:14px;">' + opsEsc(d.status) + (d.amount ? ' · ' + opsEsc(dlFmtAmount(d.amount)) + ' ' + opsEsc(d.currency) : '') + (d.operation ? ' · оп. ' + opsEsc(d.operation) : '') + '</div></div>';
           }).join('') || '<div class="help">Сделок ещё нет</div>');
       }, function (e) { if (box) box.innerHTML = '<div class="help">Не получилось: ' + opsEsc(String((e && e.message) || e)) + '</div>'; });
+    },
+    lols: function () {
+      var m = opsEl('crmClLolsMsg'), btn = opsEl('crmClLolsBtn');
+      if (!clClient) return;
+      function note(t, bad) { if (m) { m.style.color = bad ? '#c62828' : '#2e7d32'; m.textContent = t || ''; } }
+      if (btn) btn.disabled = true;
+      note('Проверяю…');
+      crmFetch('/crm/lols', { clientId: clClient.id, tgId: clClient.tgId }, 'POST', function (r) {
+        if (btn) btn.disabled = false;
+        if (r && r.error) { note(r.error, true); return; }
+        note(r.flagged ? 'В базе подозрительных! Верификация до реквизитов' : 'Чисто', r.flagged);
+        window.crmClients.open(clClient.id);
+      }, function (e) { if (btn) btn.disabled = false; note('Не получилось: ' + String((e && e.message) || e), true); });
+    },
+    verify: function (on) {
+      if (!clClient) return;
+      if (!on && !window.confirm('Снять отметку верификации?')) return;
+      crmFetch('/crm/verify', { clientId: clClient.id, on: !!on }, 'POST', function (r) {
+        if (r && r.error) { window.alert(r.error); return; }
+        window.crmClients.open(clClient.id);
+      }, function (e) { window.alert('Не получилось: ' + String((e && e.message) || e)); });
+    },
+    note: function () {
+      var ta = opsEl('crmClNote'), m = opsEl('crmClNoteMsg');
+      if (!clClient || !ta) return;
+      function note(t, bad) { if (m) { m.style.color = bad ? '#c62828' : '#2e7d32'; m.textContent = t || ''; } }
+      note('Сохраняю…');
+      crmFetch('/crm/note', { clientId: clClient.id, note: String(ta.value || '') }, 'POST', function (r) {
+        if (r && r.error) { note(r.error, true); return; }
+        note('Сохранено');
+      }, function (e) { note('Не получилось: ' + String((e && e.message) || e), true); });
     }
   };
+  var clClient = null;
   var CH_PANEL = '<div class="card"><h3>Каналы заявок</h3>' +
     '<div class="help">Куда бот отправляет согласованные заявки. Чтобы чат появился в списке, добавьте бота в канал и напишите там любое сообщение с упоминанием бота, например /here@crm_iznutri_bot.</div>' +
     '<div id="crmChBody"><div class="help">Загружаю…</div></div></div>';
