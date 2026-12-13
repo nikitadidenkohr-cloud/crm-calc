@@ -1034,6 +1034,79 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   }
   if (typeof setInterval === 'function') setInterval(crmAutoTick, 10000);
   if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', function () { if (!document.hidden) crmAutoTick(); });
+  function crmIsField(el) {
+    if (!el || !el.tagName) return false;
+    if (el.tagName === 'TEXTAREA') return true;
+    if (el.tagName !== 'INPUT') return false;
+    var t = String(el.type || 'text').toLowerCase();
+    return ['text', 'number', 'password', 'search', 'tel', 'email', 'url', 'datetime-local', 'date', 'time'].indexOf(t) !== -1;
+  }
+  function crmKbHide() {
+    var ae = document.activeElement;
+    if (crmIsField(ae)) { try { ae.blur(); } catch (e) {} }
+  }
+  window.crmKbHide = crmKbHide;
+  function crmKbInit() {
+    if (opsEl('crmKbBtn')) return;
+    try {
+      var st = document.createElement('style');
+      st.textContent = 'html{color-scheme:light;}' +
+        'input,textarea{caret-color:#1a56c4;color:#222;background-color:#fff;-webkit-text-fill-color:#222;}' +
+        'input::placeholder,textarea::placeholder{color:#999;-webkit-text-fill-color:#999;}' +
+        'input:focus,textarea:focus{outline:2px solid #9bb4e8;outline-offset:0;}' +
+        '#crmKbBtn{position:fixed;right:10px;z-index:60;display:none;width:auto;margin:0;padding:8px 14px;border:none;border-radius:20px;' +
+        'background:#4a86e8;color:#fff;font-size:15px;font-weight:bold;box-shadow:0 2px 8px rgba(0,0,0,.25);}' +
+        'body.crm-kb #crmTabbar{display:none !important;}';
+      document.head.appendChild(st);
+    } catch (e) {}
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'crmKbBtn';
+    btn.textContent = '⌄ Скрыть';
+    btn.addEventListener('pointerdown', function (e) { e.preventDefault(); });
+    btn.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    btn.addEventListener('click', function (e) { e.preventDefault(); crmKbHide(); });
+    document.body.appendChild(btn);
+    var vv = window.visualViewport;
+    function place() {
+      if (btn.style.display === 'none') return;
+      if (vv) btn.style.top = Math.max(8, vv.offsetTop + vv.height - 52) + 'px';
+      else { btn.style.top = ''; btn.style.bottom = '12px'; }
+    }
+    function show(on) {
+      btn.style.display = on ? 'block' : 'none';
+      if (document.body && document.body.classList) document.body.classList.toggle('crm-kb', !!on);
+      place();
+    }
+    if (vv) { vv.addEventListener('resize', place); vv.addEventListener('scroll', place); }
+    document.addEventListener('focusin', function (e) {
+      var el = e.target;
+      if (!crmIsField(el)) return;
+      if (el.tagName === 'INPUT' && !el.getAttribute('enterkeyhint')) { try { el.setAttribute('enterkeyhint', 'done'); } catch (x) {} }
+      show(true);
+      setTimeout(place, 300);
+    });
+    document.addEventListener('focusout', function () {
+      setTimeout(function () { if (!crmIsField(document.activeElement)) show(false); }, 80);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter' || e.isComposing) return;
+      var el = e.target;
+      if (!crmIsField(el) || el.tagName === 'TEXTAREA') return;
+      setTimeout(function () { if (document.activeElement === el) crmKbHide(); }, 0);
+    });
+    var touchY = null;
+    document.addEventListener('touchstart', function (e) { touchY = e.touches && e.touches[0] ? e.touches[0].clientY : null; }, { passive: true });
+    document.addEventListener('touchend', function (e) {
+      var t = e.changedTouches && e.changedTouches[0];
+      if (touchY !== null && t && Math.abs(t.clientY - touchY) > 10) { touchY = null; return; }
+      touchY = null;
+      var el = e.target;
+      if (!crmIsField(document.activeElement)) return;
+      if (el && el.closest && el.closest('input,textarea,select,button,label,a,[onclick],#crmKbBtn')) return;
+      crmKbHide();
+    });
+  }
   window.addEventListener('load', function () {
     var app = opsEl('appContent');
     if (!app || opsEl('crmTabbar')) return;
@@ -1068,6 +1141,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     }).join('');
     app.appendChild(bar);
     app.style.paddingBottom = '70px';
+    try { crmKbInit(); } catch (e) {}
     var origNav = window.buildNav;
     if (typeof origNav === 'function') window.buildNav = function () {
       origNav.apply(this, arguments);
