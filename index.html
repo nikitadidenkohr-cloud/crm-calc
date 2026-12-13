@@ -5319,7 +5319,7 @@ function wdCancel(i, btn) {
 var edDate = '';
 var edPinTry = '';
 var edOpsList = [];
-var edCurOpNum = '', edCurFields = [], edOrig = {}, edVoidArm = false, edVoidTimer = null, edNote = '';
+var edCurOpNum = '', edCurFields = [], edOrig = {}, edVoidArm = false, edVoidTimer = null, edNote = '', edRubGrp = null;
 
 function edPinValue() { return appPin(); }
 
@@ -5465,7 +5465,7 @@ function edOpen(i) {
 
 function renderEditForm(res) {
   if (res.error) { document.getElementById('edMsg').innerHTML = '<div class="error">' + escHtml(res.error) + '</div>'; return; }
-  edCurOpNum = res.opNum || ''; edCurFields = res.fields; edCurFields.revision = res.revision || ''; edOrig = {}; edVoidArm = false;
+  edCurOpNum = res.opNum || ''; edCurFields = res.fields; edCurFields.revision = res.revision || ''; edOrig = {}; edVoidArm = false; edRubGrp = res.rubGroup || null;
   document.getElementById('btnEdVoid').innerText = 'Аннулировать операцию';
   document.getElementById('edFormTitle').innerText = 'Операция ' + res.opNum + ', ' + res.time;
   var note = res.lockAll || res.lockTails || '';
@@ -5520,6 +5520,7 @@ function renderEditForm(res) {
   };
   html += side('Клиент отдаёт', 'valFrom', 'formFrom', ['sumFrom']);
   html += side('Клиент получает', 'valTo', 'formTo', ['sumTo', 'sumToFact']);
+  html += edRubCardHtml();
   html += block('Курсы', ['usdtIn', 'rubRate', 'rubRateCash', 'tail', 'wRate']);
   html += block('Партнёр и выдача', ['via', 'settle', 'partnerAmount']);
   html = html.replace('<div id="edrow_partnerAmount">', edPartnerRateRow() + '<div id="edrow_partnerAmount">');
@@ -5562,11 +5563,12 @@ function edVisRules() {
   var rubN = (vf === 'RUB' && ff === 'нал') || (vt === 'RUB' && ft === 'нал');
   var cashFx = vf === 'USD' || vf === 'EUR' || vt === 'USD' || vt === 'EUR' || rubN;
   var via = !!edVal('via');
+  var grp = edRubOn();
   return {
-    usdtIn: rubIn,
-    rubRate: rubB,
+    usdtIn: rubIn && !(grp && rubB),
+    rubRate: rubB && !grp,
     rubRateCash: rubN,
-    tail: rubB || edHasOrig('tail'),
+    tail: (rubB || edHasOrig('tail')) && !grp,
     wRate: vf === 'VND' || vt === 'VND' || (via && edVal('settle') === 'VND нал'),
     via: cashFx || edHasOrig('via'),
     settle: (cashFx && via) || edHasOrig('settle'),
@@ -5575,6 +5577,8 @@ function edVisRules() {
   };
 }
 function edApplyVis() {
+  var rc = document.getElementById('edRubCard');
+  if (rc) rc.style.display = (edVal('valFrom') === 'RUB' && edVal('formFrom') === 'безнал') ? '' : 'none';
   var rules = edVisRules();
   Object.keys(rules).forEach(function (k) { var row = document.getElementById('edrow_' + k); if (row) row.style.display = rules[k] ? '' : 'none'; });
   var blocks = document.querySelectorAll('#edFields .ed-vblock');
@@ -5807,8 +5811,69 @@ function edWdCancel(i) {
 
 function edBack() { edVoidArm = false; loadEdit(); }
 
+function edRubOn() {
+  var c = document.getElementById('edRubAll'), card = document.getElementById('edRubCard');
+  return !!(c && c.checked && card && card.style.display !== 'none');
+}
+
+function edRubCardHtml() {
+  var g = edRubGrp;
+  if (!g) return '';
+  var many = g.nums.length > 1, list = '';
+  if (many) g.nums.forEach(function (n, i) { list += (i ? ', ' : '') + n + ' — ' + fmtMoney(g.sums[i], 'RUB') + ' ₽'; });
+  var now = g.usdt === '' ? 'USDT пока не вписан' : 'сейчас в крипте ' + fmtMoney(g.crypto, 'RUB') + ' ₽ → ' + fmtMoney(g.usdt, 'USDT') + ' USDT';
+  var lock = g.locked ? ' disabled' : '';
+  return '<div class="card" id="edRubCard"><h3>Рубли на входе</h3>'
+    + '<div class="help">' + (many
+      ? '<b>Операция ' + escHtml(g.base) + ' из ' + g.nums.length + ' строк:</b> ' + escHtml(list) + '. Всего ' + fmtMoney(g.total, 'RUB') + ' ₽. Крипту вписывайте за всю операцию, по строкам она разложится сама, как при проведении.'
+      : 'Всего ' + fmtMoney(g.total, 'RUB') + ' ₽.') + ' Сейчас: ' + escHtml(now) + '.</div>'
+    + (g.locked ? '<div class="ed-field-lock">' + escHtml(g.locked) + '</div>' : '')
+    + '<div class="checkbox-row"><input type="checkbox" id="edRubAll" onchange="edRubToggle()"' + lock + '><label style="margin:0;">Приняли в крипте</label></div>'
+    + '<div id="edRubBox" style="display:none;">'
+    + '<label>Сумма RUB, принятая в крипте</label>'
+    + '<input type="text" id="edRubCrypto" inputmode="decimal" autocomplete="off" oninput="fmtInput(this, 0); edRubHint()">'
+    + '<div id="edRubTail" style="color:#274e13;font-size:13px;margin:6px 0 8px;"></div>'
+    + '<label>USDT пришло за эту сумму</label>'
+    + '<input type="text" id="edRubUsdt" inputmode="decimal" autocomplete="off" oninput="fmtInput(this, 4); edRubHint()">'
+    + '<div id="edRubRate" style="color:#274e13;font-size:13px;margin:6px 0 0;"></div>'
+    + '</div></div>';
+}
+
+function edRubToggle() {
+  var on = document.getElementById('edRubAll').checked, g = edRubGrp;
+  document.getElementById('edRubBox').style.display = on ? 'block' : 'none';
+  if (on && g) {
+    var cs = document.getElementById('edRubCrypto'), us = document.getElementById('edRubUsdt');
+    if (cs.value === '') cs.value = fmtMoney(g.total, 'RUB');
+    if (us.value === '' && g.usdt !== '') us.value = fmtMoney(g.usdt, 'USDT');
+  }
+  edRubHint();
+  edApplyVis();
+}
+
+function edRubHint() {
+  var g = edRubGrp, th = document.getElementById('edRubTail'), rh = document.getElementById('edRubRate');
+  if (!g || !th || !rh) return;
+  var csRaw = document.getElementById('edRubCrypto').value, cs = csRaw === '' ? g.total : parseNum(csRaw);
+  var u = parseNum(document.getElementById('edRubUsdt').value);
+  if (isNaN(cs) || cs < 0) { th.innerText = 'Впишите число не меньше нуля'; rh.innerText = ''; return; }
+  if (cs > g.total + 0.5) { th.innerText = 'Больше суммы обмена (' + fmtMoney(g.total, 'RUB') + ' ₽). Проверьте'; rh.innerText = ''; return; }
+  var tail = Math.round(g.total - cs);
+  th.innerText = tail > 0
+    ? 'Хвост: ' + fmtMoney(tail, 'RUB') + ' ₽ уйдут в «Райф +-» плюсом' + (g.nums.length > 1 ? ', по строкам пропорционально суммам' : '') + ', курс им назначит закрытие кассы'
+    : 'Хвоста нет: в крипту ушла вся сумма' + (g.nums.length > 1 ? ' операции' : ' обмена');
+  rh.innerText = (u > 0 && cs > 0) ? 'Курс по этой операции: ' + fmtMoney(cs / u, 'RATE') + ' ₽ за USDT' : '';
+}
+
 function edCollect() {
   var changes = {}, err = '';
+  if (edRubOn()) {
+    var csRaw = document.getElementById('edRubCrypto').value.trim(), usRaw = document.getElementById('edRubUsdt').value.trim();
+    var cs = csRaw === '' ? '' : parseNum(csRaw), us = usRaw === '' ? '' : parseNum(usRaw);
+    if (cs !== '' && isNaN(cs)) return { changes: {}, error: 'Сумма RUB, принятая в крипте: введите число' };
+    if (us !== '' && isNaN(us)) return { changes: {}, error: 'USDT пришло: введите число' };
+    changes.rubGroup = { cryptoSum: cs, usdt: us };
+  }
   edCurFields.forEach(function (f) {
     if (f.locked || err) return;
     var el = document.getElementById('edf_' + f.key);
@@ -5842,7 +5907,7 @@ function edSave() {
     .withSuccessHandler(function (res) {
       if (res.error) { msg.innerHTML = '<div class="error">' + escHtml(res.error) + '</div>'; btnSet('btnEdSave', 'Не сохранено. Повторить', 'fail', false, 'Сохранить правку', 4000); return; }
       btnSet('btnEdSave', '✓ Правка сохранена', 'done', false, 'Сохранить правку', 2000);
-      edNote = 'Операция ' + edCurOpNum + ' исправлена (изменено полей: ' + res.changed + '). Правка записана в журнал';
+      edNote = (res.rows > 1 ? 'Операция ' + edCurOpNum.replace(/\.\d+$/, '') + ' исправлена: строк ' + res.rows + ', полей ' + res.changed : 'Операция ' + edCurOpNum + ' исправлена (изменено полей: ' + res.changed + ')') + '. Правка записана в журнал';
       loadEdit();
     })
     .withFailureHandler(function () { msg.innerHTML = '<div class="error">Ошибка связи, правка не сохранена. Повторите</div>'; btnSet('btnEdSave', 'Нет связи. Повторить', 'fail', false, 'Сохранить правку', 4000); })
