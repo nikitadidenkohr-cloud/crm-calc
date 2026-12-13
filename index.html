@@ -1162,8 +1162,6 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   .tab.active { background: #4a86e8; color: white; }
   .ed-op { border: 1px solid #d9dde3; border-left: 4px solid #6a8cc7; border-radius: 8px; background: #fafbfd; padding: 10px 12px; margin: 10px 0; cursor: pointer; }
   .ed-op:active { background: #eef3fb; }
-  .ed-block { border: 1px solid #e1e4e8; border-radius: 10px; padding: 10px 12px 12px; margin: 12px 0; background: #fff; }
-  .ed-btitle { font-weight: 600; font-size: 15px; color: #2d3a55; margin-bottom: 4px; }
   .ed-op .ed-head { display: flex; justify-content: space-between; font-size: 12px; color: #888; }
   .ed-op .ed-text { font-size: 15px; color: #222; margin-top: 2px; }
   .ed-op .ed-note { font-size: 12px; color: #888; margin-top: 2px; }
@@ -1362,11 +1360,12 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
 
 <div class="card">
   <h3>Город операции</h3>
-  <select id="opCity" onchange="cityEcho()">
+  <select id="opCity" onchange="cityEcho()" style="display:none;">
     <option value="">— выберите —</option>
     <option value="Дананг">Дананг</option>
     <option value="Нячанг">Нячанг</option>
   </select>
+  <div id="cityBtns" style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;"></div>
   <div class="help"><b>Зачем это поле.</b> Касса, выводы донгов и номер операции привязаны к городу. Если выбрать не тот город, вечером не сойдётся закрытие кассы. Поле не заполняется само и не запоминает прошлый выбор — выбирайте на каждой операции.</div>
   <div id="cityGateHint" style="color:#c00;font-weight:700;font-size:15px;margin-top:10px;">Пока город не выбран, калькулятор закрыт</div>
 </div>
@@ -1732,12 +1731,18 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     <div id="edList"></div>
     <button style="background:#ddd;color:#333;" onclick="refreshClick(this, loadEdit)">Обновить список</button>
   </div>
-  <div class="card" id="edFormCard" style="display:none;">
-    <h3 id="edFormTitle">Операция</h3>
-    <div id="edLockNote" class="ed-lock" style="display:none;"></div>
+  <div id="edFormCard" style="display:none;">
+    <div class="card">
+      <h3 id="edFormTitle">Операция</h3>
+      <div id="edLockNote" class="ed-lock" style="display:none;"></div>
+      <div id="edSummary" style="color:#333;font-size:15px;"></div>
+    </div>
     <div id="edFields"></div>
-    <label>Причина (для журнала правок)</label>
-    <input type="text" id="edReason" maxlength="200" placeholder="Например: ошибся при вводе суммы" autocomplete="off">
+    <div class="card">
+      <h3>Причина правки</h3>
+      <label>Причина (для журнала правок)</label>
+      <input type="text" id="edReason" maxlength="200" placeholder="Например: ошибся при вводе суммы" autocomplete="off">
+    </div>
     <div id="edFormMsg"></div>
     <button class="btn-confirm" id="btnEdSave" onclick="edSave()">Сохранить правку</button>
     <button class="pm-btn-later" id="btnEdVoid" onclick="edVoid()">Аннулировать операцию</button>
@@ -2706,6 +2711,7 @@ function helpToggle_() {
 
 window.onload = function() {
   helpFold_();
+  cityBtnsRender_();
   appUrlLoad();
   var v = '', p = '';
   try { v = localStorage.getItem('exchangeAppUnlocked'); } catch (e) {}
@@ -3578,13 +3584,16 @@ function mcApply(b, res) {
     var e = document.getElementById(id);
     if (e) e.style.display = 'none';
   });
-  var rubIdx = -1;
+  var rubIdx = -1, rubSum = 0;
   for (i = 0; i < b.pairs.length; i++) {
-    if (b.pairs[i].valFrom === 'RUB' && b.pairs[i].formFrom === 'безнал') { rubIdx = i; break; }
+    if (b.pairs[i].valFrom === 'RUB' && b.pairs[i].formFrom === 'безнал') {
+      if (rubIdx < 0) rubIdx = i;
+      rubSum += Number((res.rows && res.rows[i] && res.rows[i].sumFrom) || b.pairs[i].sumFrom) || 0;
+    }
   }
   setupRubBlock(rubIdx < 0
     ? { valFrom: '', formFrom: '', sumFrom: 0, rawRates: res.rawRates }
-    : { valFrom: 'RUB', formFrom: 'безнал', sumFrom: b.pairs[rubIdx].sumFrom, rawRates: res.rawRates });
+    : { valFrom: 'RUB', formFrom: 'безнал', sumFrom: rubSum, rawRates: res.rawRates });
   cityEcho();
   selfSync(lastCalc);
   resetConfirmBtn();
@@ -4034,8 +4043,31 @@ function reopenPartner() {
   openPartnerModal(p, { side: side, cur: curP, oldUsd: !!lastCalc.oldUsd, hint: lastCalc.rawRates ? { usdtVnd: lastCalc.rawRates.usdtVnd } : {} });
 }
 
+function cityBtnsRender_() {
+  var sel = document.getElementById('opCity'), box = document.getElementById('cityBtns');
+  if (!sel || !box) return;
+  var v = sel.value, html = '';
+  for (var i = 0; i < sel.options.length; i++) {
+    var c = sel.options[i].value;
+    if (!c || (v && c !== v)) continue;
+    var on = c === v;
+    html += '<button type="button" onclick="cityPick(' + escHtml(JSON.stringify(c)) + ')" style="padding:14px 6px;font-size:17px;font-weight:700;border-radius:8px;cursor:pointer;' +
+      (on ? 'grid-column:1 / -1;background:#4a86e8;color:#fff;border:1px solid #4a86e8;' : 'background:#eef2fb;color:#2a4d8f;border:1px solid #c3d3f0;') + '">' +
+      escHtml(c) + (on ? ' <span style="font-weight:400;font-size:13px;opacity:.85;">· сменить</span>' : '') + '</button>';
+  }
+  box.innerHTML = html;
+}
+
+function cityPick(c) {
+  var sel = document.getElementById('opCity');
+  if (!sel) return;
+  sel.value = sel.value === c ? '' : c;
+  cityEcho();
+}
+
 function cityEcho() {
   var v = document.getElementById('opCity').value;
+  cityBtnsRender_();
   selfLockCourier_();
   var gate = document.getElementById('calcGate');
   var hint = document.getElementById('cityGateHint');
@@ -5440,7 +5472,8 @@ function renderEditForm(res) {
   var ln = document.getElementById('edLockNote');
   ln.style.display = note ? 'block' : 'none';
   ln.innerText = note ? (res.lockAll ? res.lockAll + (/вывод/.test(res.lockAll) && !res.lockTails ? '. Сколько USDT получили и курс рублей править можно' : '') : 'Часть полей закрыта: ' + res.lockTails) : '';
-  var html = '<div style="color:#333;font-size:15px;margin-bottom:4px;">' + escHtml(res.summary) + '</div>';
+  document.getElementById('edSummary').innerText = res.summary;
+  var html = '';
   var byKey = {};
   res.fields.forEach(function (f) { byKey[f.key] = f; });
   var used = {};
@@ -5472,7 +5505,7 @@ function renderEditForm(res) {
     return '<div id="edrow_' + f.key + '"><label>' + escHtml(f.label.replace(/^Клиент (отдал|получил): /, '')) + '</label>' + r.ctl + r.lock + '</div>';
   };
   var side = function (title, cur, form, rest) {
-    var s = '<div class="ed-block"><div class="ed-btitle">' + title + '</div>';
+    var s = '<div class="card"><h3>' + title + '</h3>';
     if (byKey[cur] || byKey[form]) {
       s += '<div class="row2"><div>' + (byKey[cur] ? '<label>Валюта</label>' + (function () { used[cur] = 1; var r = fieldCtl(byKey[cur]); return r.ctl + r.lock; })() : '') + '</div>'
         + '<div id="edbox_' + form + '">' + (byKey[form] ? '<label>Форма</label>' + (function () { used[form] = 1; var r = fieldCtl(byKey[form]); return r.ctl + r.lock; })() : '') + '</div></div>';
@@ -5483,7 +5516,7 @@ function renderEditForm(res) {
   var block = function (title, keys) {
     var s = '', any = false;
     keys.forEach(function (k) { if (byKey[k]) { used[k] = 1; any = true; s += plain(byKey[k]); } });
-    return any ? '<div class="ed-block ed-vblock"><div class="ed-btitle">' + title + '</div>' + s + '</div>' : '';
+    return any ? '<div class="card ed-vblock"><h3>' + title + '</h3>' + s + '</div>' : '';
   };
   html += side('Клиент отдаёт', 'valFrom', 'formFrom', ['sumFrom']);
   html += side('Клиент получает', 'valTo', 'formTo', ['sumTo', 'sumToFact']);
