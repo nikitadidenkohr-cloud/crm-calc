@@ -1163,7 +1163,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   .tab { text-align: center; padding: 12px 4px; background: #ddd; cursor: pointer; font-weight: bold; border-bottom: 1px solid #f5f5f5; }
   .tab.active { background: #4a86e8; color: white; }
   #edCalcReasonBox { display: none; }
-  body.ed-calc #calcModeSwitch, body.ed-calc #srcMemo, body.ed-calc #doAddBox, body.ed-calc #doCard, body.ed-calc #opNumBox, body.ed-calc #opDateCard, body.ed-calc #cityGateHint { display: none !important; }
+  body.ed-calc #calcModeSwitch, body.ed-calc #srcMemo, body.ed-calc #doAddBox, body.ed-calc #doCard, body.ed-calc #opNumBox, body.ed-calc #opDateCard, body.ed-calc #rateBonusBox, body.ed-calc #cityGateHint { display: none !important; }
   body.ed-calc #edCalcBanner, body.ed-calc #edCalcReasonBox { display: block !important; }
   .ed-op { border: 1px solid #d9dde3; border-left: 4px solid #6a8cc7; border-radius: 8px; background: #fafbfd; padding: 10px 12px; margin: 10px 0; cursor: pointer; }
   .ed-op:active { background: #eef3fb; }
@@ -1360,7 +1360,8 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
 <div id="calcPanel">
 <div class="card" id="edCalcBanner" style="display:none;background:#fff8e1;border:1px solid #f1c232;">
   <h3 id="edCalcTitle" style="margin-top:0;">Правка операции</h3>
-  <div style="color:#666;font-size:13px;margin-bottom:10px;">Операция открыта так, как её перенесли из калькулятора. Измените что нужно, нажмите «Посчитать», затем «Сохранить правку». Номер и дата операции не меняются.</div>
+  <div style="color:#666;font-size:13px;margin-bottom:10px;">Операция открыта так, как её перенесли из калькулятора. Измените что нужно, нажмите «Посчитать», затем «Сохранить правку». Номер операции не меняется. Если изменить сумму от клиента, выдача пересчитается по курсу дня операции.</div>
+  <div style="margin:0 0 10px;"><label for="edCalcDate">Дата операции</label><select id="edCalcDate" onchange="edCalcDateChange()"></select></div>
   <button type="button" onclick="edCalcCancel()" style="background:#ddd;color:#333;">Отменить правку</button>
 </div>
 <div class="tabs" id="calcModeSwitch" style="grid-template-columns:repeat(2,1fr);margin-bottom:12px;">
@@ -1470,6 +1471,15 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
 <div class="help" id="mcHint" style="display:none;"></div>
 
 <div class="help"><b>Как считается.</b> Курсы берутся из таблицы «Курсы», которые утром выставляет старший оператор. Округляем в нашу сторону: когда клиент отдаёт, вверх, когда получает, вниз. USD и EUR нал округляются до 100, рубли нал до 1000, рубли безнал до целых (копейки не учитываем), USDT до 4 знаков. Поэтому сумма может чуть отличаться от «чистого» расчёта. Это нормально.</div>
+<div class="card" id="rateBonusBox" style="display:none;">
+  <h3>Бонус к курсу</h3>
+  <div class="pm-seg">
+    <button type="button" id="rb1" onclick="rbPick(1)">+1</button>
+    <button type="button" id="rb2" onclick="rbPick(2)">+2</button>
+    <button type="button" id="rb3" onclick="rbPick(3)">+3</button>
+  </div>
+  <div class="help"><b>Когда нажимать.</b> У клиента бонус за отзыв или акцию: к курсу прибавляется столько донгов за единицу валюты, расчёт идёт по базовому курсу ступени плюс бонус. Отметка «бонус +N к курсу» сама попадает в комментарий операции. Повторное нажатие снимает бонус.</div>
+</div>
 <button class="btn-calc" id="btnCalc" onclick="doCalc()">Посчитать</button>
 
 <div id="calcResult"></div>
@@ -2480,7 +2490,7 @@ function backNumberAction(action) {
   shift('');
 }
 function opDateValue() {
-  if (edCalc) return edCalc.key === edCalc.today ? '' : edCalc.key;
+  if (edCalc) return edCalc.dateSel || edCalc.key;
   var card = document.getElementById('opDateCard');
   if (!card || card.style.display === 'none') return '';
   var k = calValue('opDateCal');
@@ -2507,6 +2517,7 @@ function resetAfterConfirm(keepDate) {
     });
   }
   mcN = { From: 1, To: 1 };
+  rateBonus = 0;
   mcExtra = {}; mcLastB = null; mcPmQueue = []; mcRoQueue = []; mcRoRow = 0;
   ouResetAll_();
   mcSync(); mcBanSync();
@@ -2857,6 +2868,7 @@ function switchTab(m) {
   if (m === 'done') { doneInit(); return; }
 
   mode = m;
+  rbSync();
   document.getElementById('labelSumFrom').innerText = m === 'direct' ? 'Сумма' : 'Сумма (посчитается)';
   document.getElementById('labelSumTo').innerText = m === 'direct' ? 'Сумма (посчитается)' : 'Сумма';
   bdSyncLabels();
@@ -2896,6 +2908,7 @@ function onCurrencyChange(side) {
     box.style.display = '';
   }
   formSel.setAttribute('data-cur', sel.value);
+  if (typeof rbSync === 'function') rbSync();
   ouSync_(side, 1);
   mcExtraReset();
   mcBanSync();
@@ -3059,6 +3072,7 @@ function mcSync() {
     if (a) a.style.display = mcN[sd] >= MC_MAX ? 'none' : 'inline-block';
     if (d) d.style.display = mcN[sd] > 1 ? 'inline-block' : 'none';
   });
+  rbSync();
   var h = document.getElementById('mcHint');
   if (!h) return;
   h.style.display = mcIsMulti() ? 'block' : 'none';
@@ -3348,9 +3362,10 @@ function mcBuild() {
     for (i = 0; i < from.length; i++) {
       if (!(from[i].sum > 0)) return { error: 'Строка ' + (i + 1) + ': впишите сумму, которую отдаёт клиент' };
       if (to[i].calc) return { error: 'Строка ' + (i + 1) + ': строк на входе и на выходе поровну, галочка «Рассчитать сумму» не нужна — выдачи считаются сами' };
-      if (bd && !(to[i].sum > 0)) return { error: 'Строка ' + (i + 1) + ': впишите фактическую сумму выдачи' };
+      var rcI = bd ? edCalcRc_(i, from[i].sum, to[i].sum) : false;
+      if (bd && !(to[i].sum > 0) && !rcI) return { error: 'Строка ' + (i + 1) + ': впишите фактическую сумму выдачи' };
       pairs.push({ valFrom: from[i].val, formFrom: from[i].form, sumFrom: from[i].sum,
-                   valTo: to[i].val, formTo: to[i].form, sumTo: bd ? to[i].sum : '' });
+                   valTo: to[i].val, formTo: to[i].form, sumTo: bd ? (to[i].sum || '') : '', dayRecalc: rcI });
     }
   } else if (from.length === 1 && to.length > 1) {
     split = true;
@@ -3571,6 +3586,7 @@ function mcApply(b, res) {
             '</div>';
     if (res.facts) {
       pr.actual = rw.sumTo;
+      if (rw.dayRecalcNote) html += '<div style="text-align:center;color:#274e13;font-size:13px;">Строка ' + (i + 1) + ': ' + escHtml(rw.dayRecalcNote) + '</div>';
       if (rw.dayCheck) html += '<div class="stale-warn">⚠ Строка ' + (i + 1) + ': ' + escHtml(rw.dayCheck) + '</div>';
     } else {
       html += '<div style="margin:2px 0 12px;padding:8px 10px;background:#fff;border-radius:8px;">' +
@@ -3746,6 +3762,73 @@ function bdRubApplyToForm() {
   }
 }
 
+var rateBonus = 0, cliCopyTxt = '';
+var CLI_SYM = { RUB: '\u20bd', VND: '\u20ab', USD: '$', EUR: '\u20ac', USDT: 'USDT' };
+
+function rbSync() {
+  var box = document.getElementById('rateBonusBox');
+  if (!box) return;
+  var vt = document.getElementById('valTo');
+  var show = !edCalc && !mcIsMulti() && vt && vt.value === 'VND';
+  box.style.display = show ? 'block' : 'none';
+  if (!show) rateBonus = 0;
+  [1, 2, 3].forEach(function (n) {
+    var b = document.getElementById('rb' + n);
+    if (b) b.classList.toggle('on', rateBonus === n);
+  });
+}
+
+function rbPick(n) {
+  rateBonus = rateBonus === n ? 0 : n;
+  rbSync();
+  if (lastCalc) {
+    document.getElementById('calcResult').innerHTML = '<div style="text-align:center;color:#2a4d8f;font-size:13px;">' +
+      (rateBonus ? 'Бонус +' + rateBonus + ' к курсу. Нажмите «Посчитать», чтобы пересчитать' : 'Бонус снят. Нажмите «Посчитать», чтобы пересчитать') + '</div>';
+    document.getElementById('btnConfirm').style.display = 'none';
+  }
+}
+
+function r100Html_(res) {
+  if (edCalc || bdActive() || (lastCalc && lastCalc.pairs) || mode !== 'direct') return '';
+  if (!lastCalc || lastCalc.valTo !== 'VND') return '';
+  var v = Number(res.sumTo);
+  if (!(v > 0) || v % 100000 === 0) return '';
+  var dn = Math.floor(v / 100000) * 100000, up = dn + 100000;
+  var h = '<div class="pm-seg" style="margin-top:10px;">';
+  if (dn > 0) h += '<button type="button" onclick="r100Go(' + dn + ')">\u25bc ' + fmtMoney(dn, 'VND') + '</button>';
+  h += '<button type="button" onclick="r100Go(' + up + ')">\u25b2 ' + fmtMoney(up, 'VND') + '</button></div>' +
+    '<div style="text-align:center;color:#666;font-size:13px;margin-top:4px;">Округление выдачи до 100 тысяч \u20ab: сумма клиента пересчитается обратным расчётом</div>';
+  return h;
+}
+
+function r100Go(v) {
+  var city = document.getElementById('opCity').value;
+  switchTab('reverse');
+  var oc = document.getElementById('opCity');
+  if (oc) oc.value = city;
+  cityEcho();
+  document.getElementById('sumTo').value = fmtMoney(v, 'VND');
+  doCalc();
+}
+
+function cliCopyHtml_(res) {
+  if (edCalc || (lastCalc && lastCalc.pairs) || res.facts) return '';
+  var sf = Number(lastCalc.sumFrom), st = Number(lastCalc.sumTo);
+  if (!(sf > 0) || !(st > 0)) return '';
+  var sym = function (c) { return CLI_SYM[c] || c; };
+  var txt = fmtMoney(sf, lastCalc.valFrom) + ' ' + sym(lastCalc.valFrom) + ' \u2192 ' + fmtMoney(st, lastCalc.valTo) + ' ' + sym(lastCalc.valTo);
+  if (res.type === 'Курс' && Number(res.rate) > 0) {
+    var per = lastCalc.valFrom === 'VND' ? sym(lastCalc.valTo) : sym(lastCalc.valFrom);
+    txt += '\nКурс: ' + fmtRate(Math.round(res.rate * 100) / 100) + ' за 1 ' + per;
+  }
+  cliCopyTxt = txt;
+  return '<div style="margin-top:10px;"><label style="font-size:13px;color:#555;">Расчёт для клиента <span style="color:#888;font-weight:normal;">(нажмите, чтобы скопировать)</span></label>' +
+    '<div class="cr-text" data-ready="1" onclick="cliCopyTap_()">' + escHtml(txt).replace(/\n/g, '<br>') + '</div>' +
+    '<div class="cr-copied" id="cliCopied"></div></div>';
+}
+
+function cliCopyTap_() { copyText(cliCopyTxt, document.getElementById('cliCopied')); }
+
 function doCalc() {
   if (edCalc && lastCalc) edCalcKeepRub_();
   if (mcIsMulti()) { mcCalc(); return; }
@@ -3772,7 +3855,8 @@ function doCalc() {
       document.getElementById('calcResult').innerHTML = '<div class="error">Введите сумму, которую отдал клиент</div>';
       return;
     }
-    if (!payload.sumTo) {
+    payload.dayRecalc = edCalcRc_(0, payload.sumFrom, payload.sumTo || 0);
+    if (!payload.sumTo && !payload.dayRecalc) {
       document.getElementById('calcResult').innerHTML = '<div class="error">Впишите фактическую сумму выдачи</div>';
       return;
     }
@@ -3815,6 +3899,7 @@ function doCalc() {
 function runCalc(payload) {
   var cityEl = document.getElementById('opCity');
   if (payload.city === undefined) payload.city = cityEl ? cityEl.value : '';
+  if (!payload.facts && !edCalc && rateBonus > 0) payload.rateBonus = rateBonus;
   document.getElementById('calcResult').innerHTML = '';
   btnSet('btnCalc', 'Считаю...', 'busy', true);
 
@@ -3867,9 +3952,11 @@ function runCalc(payload) {
       if (res.facts) {
         lastCalc.sumFrom = res.sumFrom;
         lastCalc.sumTo = res.sumTo;
+        if (edCalc) document.getElementById('sumTo').value = fmtMoney(res.sumTo, payload.valTo);
         document.getElementById('calcResult').innerHTML =
-          '<div class="result">Записано как есть: ' + fmtMoney(res.sumFrom, payload.valFrom) + ' ' + payload.valFrom +
+          '<div class="result">' + (res.dayRecalcNote ? 'Посчитано: ' : 'Записано как есть: ') + fmtMoney(res.sumFrom, payload.valFrom) + ' ' + payload.valFrom +
           ' → ' + fmtMoney(res.sumTo, payload.valTo) + ' ' + payload.valTo + '</div>' +
+          (res.dayRecalcNote ? '<div style="text-align:center;color:#274e13;font-size:13px;">' + escHtml(res.dayRecalcNote) + '</div>' : '') +
           (infoLine ? '<div style="text-align:center;color:#888;">' + infoLine + '</div>' : '') +
           (res.dayCheck ? '<div class="stale-warn">⚠ ' + escHtml(res.dayCheck) + '</div>' : '') +
           (res.priceUnknown ? '<div style="color:#b45f06;font-size:13px;text-align:center;margin-top:6px;">' + escHtml(res.priceUnknown) + '</div>' : '');
@@ -3887,6 +3974,7 @@ function runCalc(payload) {
           (infoLine ? '<div style="text-align:center;color:#888;">' + infoLine + '</div>' : '') + rawLine;
       }
 
+      if (!res.facts) document.getElementById('calcResult').innerHTML += r100Html_(res) + cliCopyHtml_(res);
       if (res.stale && res.stale.length) {
         document.getElementById('calcResult').innerHTML += res.stale.map(function (t) { return '<div class="stale-warn">⚠ ' + escHtml(t) + '. Уточните у старшего оператора</div>'; }).join('');
       }
@@ -5588,32 +5676,10 @@ function edCalcWire_() {
     var m = /^sum(From|To)(\d*)$/.exec(e.target.id || '');
     if (!m) return;
     edCalc.dirty = true;
-    if (m[1] === 'From') edCalcSumInput_(m[2] ? Number(m[2]) - 1 : 0);
   });
   gate.addEventListener('change', function (e) {
     if (edCalc && /^(val|form)(From|To)\d*$/.test(e.target.id || '')) edCalc.dirty = true;
   });
-}
-
-function edRoundStep_(cur, form, sample) {
-  if (cur === 'USD' || cur === 'EUR') return 100;
-  if (cur === 'RUB') return form === 'нал' ? 1000 : 1;
-  if (cur === 'VND') return sample % 1000 === 0 ? 1000 : 1;
-  return 0;
-}
-
-function edCalcSumInput_(k) {
-  var p = edCalc && edCalc.rates[k];
-  if (!p) return;
-  var sfx = k === 0 ? '' : String(k + 1);
-  var fEl = document.getElementById('sumFrom' + sfx), tEl = document.getElementById('sumTo' + sfx), vEl = document.getElementById('valTo' + sfx), fmEl = document.getElementById('formTo' + sfx);
-  if (!fEl || !tEl || !vEl || vEl.value !== p.cur) return;
-  var f = parseNum(fEl.value);
-  if (!(f > 0)) return;
-  var v = f * p.k, step = edRoundStep_(p.cur, fmEl ? fmEl.value : '', p.round);
-  if (step >= 1) v = Math.floor(v / step + 1e-9) * step;
-  else { var q = Math.pow(10, decFor(p.cur)); v = Math.floor(v * q + 1e-9) / q; }
-  tEl.value = fmtMoney(v, p.cur);
 }
 
 function edCalcStart_(res) {
@@ -5623,7 +5689,7 @@ function edCalcStart_(res) {
   savedExchanges = [];
   doRenderList();
   resetAfterConfirm(true);
-  edCalc = { base: res.base, key: res.key, today: res.today, revision: res.revision || '', stamps: {}, rates: [], rub: null, wr: null, dirty: false };
+  edCalc = { base: res.base, key: res.key, today: res.today, revision: res.revision || '', stamps: {}, orig: [], dateSel: res.key, rub: null, wr: null, dirty: false };
   rows.forEach(function (r) { edCalc.stamps[r.id] = r.updated_at; });
   var pay = parts.filter(function (x) { return x.kind === 'платёж'; });
   var same = rows.every(function (r) { return r.recv_cur === rows[0].recv_cur && (r.recv_form || '') === (rows[0].recv_form || '') && r.give_cur === rows[0].give_cur && (r.give_form || '') === (rows[0].give_form || ''); });
@@ -5654,8 +5720,10 @@ function edCalcStart_(res) {
       if (f && x[2]) f.value = x[2];
       if (s) s.value = x[3] ? fmtMoney(x[3], x[1]) : '';
     });
-    edCalc.rates.push(p.sf > 0 && p.st > 0 ? { k: p.st / p.sf, cur: p.vt, round: p.st } : null);
+    edCalc.orig.push({ sf: p.sf || 0, st: p.st || 0 });
   });
+  var dsel = document.getElementById('edCalcDate');
+  if (dsel) fillDaySelect(dsel, 90, res.key, '');
   mcSync(); mcBanSync(); bdSyncLabels();
   edSetSel_('operatorName', rows[0].operator || '');
   var cour = '';
@@ -5682,6 +5750,26 @@ function edCalcStart_(res) {
   edCalcWire_();
   window.scrollTo(0, 0);
   doCalc();
+}
+
+function edCalcDateChange() {
+  if (!edCalc) return;
+  var sel = document.getElementById('edCalcDate');
+  if (!sel || !sel.value) return;
+  edCalc.dateSel = sel.value;
+  edCalc.dirty = true;
+  document.getElementById('finalResult').innerHTML = edCalc.dateSel === edCalc.key
+    ? ''
+    : '<div style="color:#b45f06;font-size:13px;text-align:center;">Операция переедет на ' + escHtml(dayLabelLocal(edCalc.dateSel)) + '. Нажмите «Посчитать», затем «Сохранить правку»</div>';
+}
+
+function edCalcRc_(i, sf, st) {
+  if (!edCalc || !edCalc.orig) return false;
+  var o = edCalc.orig[i];
+  if (!o) return !(st > 0);
+  var fCh = Math.abs((sf || 0) - o.sf) > 0.005;
+  var tCh = (st || 0) > 0 && Math.abs(st - o.st) > 0.005;
+  return fCh && !tCh;
 }
 
 function edCalcBd_() {
@@ -5769,7 +5857,8 @@ function edCalcSave_() {
       }
       edNote = 'Операция ' + res.number + ' исправлена: изменено полей ' + res.changed +
         (res.added ? ', добавлено пар ' + res.added : '') + (res.voided ? ', убрано пар ' + res.voided : '') + '. Правка записана в журнал';
-      var back = ed.key !== ed.today ? ed.key : '';
+      var fin = ed.dateSel || ed.key;
+      var back = fin !== ed.today ? fin : '';
       switchTab('edit');
       if (back) { edDate = back; loadEdit(); }
     })
@@ -5777,7 +5866,7 @@ function edCalcSave_() {
       out.innerHTML = '<div class="error">Ответ от сервера не пришёл. Откройте операцию заново и проверьте, сохранилась ли правка</div>';
       setConfirmBtn('Нет связи. Повторить', 'fail', false);
     })
-    .editCalcSaveFromClient({ base: ed.base, key: ed.key, revision: ed.revision, stamps: ed.stamps, exchange: ex, reason: document.getElementById('edCalcReason').value.trim(), who: actorWho() });
+    .editCalcSaveFromClient({ base: ed.base, key: ed.key, dateKey: ed.dateSel || ed.key, revision: ed.revision, stamps: ed.stamps, exchange: ex, reason: document.getElementById('edCalcReason').value.trim(), who: actorWho() });
 }
 
 function edCalcExit_() {
@@ -7504,6 +7593,7 @@ function collectExchange() {
   lastCalc.tgAccount = document.getElementById('tgAccount').value;
   lastCalc.source = document.getElementById('source').value;
   lastCalc.comment = document.getElementById('comment').value;
+  if (Number(lastCalc.rateBonus) > 0) lastCalc.comment = (lastCalc.comment ? lastCalc.comment + ' \u00b7 ' : '') + 'бонус +' + lastCalc.rateBonus + ' к курсу';
 
   lastCalc.actualGiven = '';
   lastCalc.actualGot = '';
