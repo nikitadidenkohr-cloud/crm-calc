@@ -4427,13 +4427,30 @@ function rubCryptoBase_() {
   return rubCryptoBaseValue_(rubOpSum_(), entered, cardTail);
 }
 
+function rubCardNeg_() {
+  var c = document.getElementById('cardCheck');
+  if (!c || !c.checked || cardSign !== '-') return 0;
+  var n = parseNum(document.getElementById('cardAmount').value);
+  return (!isNaN(n) && n > 0) ? n : 0;
+}
+
 function rubTailUpdate_() {
   var h = document.getElementById('rubTailHint');
   if (!h) return;
   var sum = rubOpSum_(), base = rubCryptoBase_();
   if (!sum) { h.innerText = ''; return; }
   if (isNaN(base)) { h.innerText = 'Впишите число не меньше нуля или очистите поле — тогда считаем всю сумму обмена'; return; }
-  if (base > sum + 0.5) { h.innerText = 'Больше суммы обмена (' + fmtMoney(sum, 'RUB') + ' RUB). Проверьте'; return; }
+  if (base > sum + 0.5) {
+    var over = Math.round(base - sum), neg = rubCardNeg_();
+    if (neg > 0 && Math.abs(over - neg) <= 0.5) {
+      h.innerText = 'Возврат клиенту ' + fmtMoney(neg, 'RUB') + ' RUB со своей карты: в крипту ушло ' + fmtMoney(base, 'RUB') + ', обмен ' + fmtMoney(sum, 'RUB') +
+        '. В реестр запишется сумма ' + fmtMoney(base, 'RUB') + ' и «Райф +-» −' + fmtMoney(neg, 'RUB') + ': доход считается только с обмена';
+      return;
+    }
+    h.innerText = 'Больше суммы обмена (' + fmtMoney(sum, 'RUB') + ' RUB) на ' + fmtMoney(over, 'RUB') + ' RUB. Если разницу вернули клиенту со своей карты — ниже отметьте «Приняли / отдали с личной карты» → «− отправили со своей карты» на ' + fmtMoney(over, 'RUB') + ' RUB' +
+      (neg > 0 ? ' (сейчас отмечено ' + fmtMoney(neg, 'RUB') + ')' : '');
+    return;
+  }
   var tail = Math.round(sum - base);
   if (base === 0) {
     h.innerText = 'В крипту не ушло ничего: вся сумма ' + fmtMoney(sum, 'RUB') + ' RUB осталась на карте и станет хвостом. ' +
@@ -5600,7 +5617,8 @@ function edGroupItems_(g) {
 }
 
 function edCalcComment_(c) {
-  return String(c || '').replace(/(^|\s·\s)(пара|платёж|транш) \d+ из \d+ по операции \S+\s*$/, '').trim();
+  return String(c || '').replace(/(^|\s·\s)(пара|платёж|транш) \d+ из \d+ по операции \S+\s*$/, '')
+    .replace(/(^|\s·\s)возврат клиенту \d+ ₽ со своей карты, обмен на \d+ ₽/, '').trim();
 }
 
 function edGroupExpand(gi, note) {
@@ -5695,9 +5713,14 @@ function edCalcStart_(res) {
   var same = rows.every(function (r) { return r.recv_cur === rows[0].recv_cur && (r.recv_form || '') === (rows[0].recv_form || '') && r.give_cur === rows[0].give_cur && (r.give_form || '') === (rows[0].give_form || ''); });
   var wr = rows.length > 1 && same && pay.length === rows.length && rows[0].recv_cur === 'RUB';
   var pairs = [];
+  edCalc.refund = null;
+  if (rows.length === 1 && rows[0].recv_cur === 'RUB' && rows[0].recv_form === 'безнал' && edNum_(rows[0].raif_delta) < 0) {
+    edCalc.refund = { n: -edNum_(rows[0].raif_delta), folded: edNum_(rows[0].rate_rub_usdt_fact) > 0 };
+  }
   if (wr || rows.length === 1) {
     var sf = 0, st = 0;
     rows.forEach(function (r) { sf += edNum_(r.recv_sum); st += edNum_(r.fact_sum) || edNum_(r.calc_sum); });
+    if (edCalc.refund && edCalc.refund.folded) sf -= edCalc.refund.n;
     pairs.push({ vf: rows[0].recv_cur, ff: rows[0].recv_form || '', sf: sf, vt: rows[0].give_cur, ft: rows[0].give_form || '', st: st });
   } else {
     rows.forEach(function (r) { pairs.push({ vf: r.recv_cur, ff: r.recv_form || '', sf: edNum_(r.recv_sum), vt: r.give_cur, ft: r.give_form || '', st: edNum_(r.fact_sum) || edNum_(r.calc_sum) }); });
@@ -5783,8 +5806,9 @@ function edCalcBd_() {
     bdRubState = { mode: 'crypto', cryptoSum: sum, usdt: Math.round(u * 10000) / 10000, cardAmount: 0 };
   } else if (r.crypto <= 0) bdRubState = { mode: 'card', cryptoSum: 0, usdt: 0, cardAmount: sum };
   else if (r.usdt !== '') {
-    var cs = r.all ? sum : Math.min(r.crypto, sum);
-    bdRubState = { mode: 'crypto', cryptoSum: cs, usdt: r.usdt, cardAmount: Math.round(sum - cs) };
+    var rf = edCalc.refund && edCalc.refund.folded ? edCalc.refund.n : 0;
+    var cs = rf ? sum + rf : (r.all ? sum : Math.min(r.crypto, sum));
+    bdRubState = { mode: 'crypto', cryptoSum: cs, usdt: r.usdt, cardAmount: rf ? 0 : Math.round(sum - cs) };
   }
 }
 
@@ -5799,6 +5823,8 @@ function edCalcKeepRub_() {
     var all = document.getElementById('rubAllCheck').checked;
     var csRaw = document.getElementById('rubCryptoSum').value, cs = csRaw === '' ? total : parseNum(csRaw);
     var u = parseNum(document.getElementById('rubUsdt').value);
+    var negN = rubCardNeg_();
+    edCalc.refund = negN > 0 ? { n: negN, folded: !!(all && cs > total + 0.5) } : null;
     if (all && cs > 0 && u > 0) edCalc.rub = { total: total, crypto: Math.round(cs), usdt: u, all: Math.abs(total - cs) < 0.5 };
     else if (document.getElementById('cardCheck').checked && cardSign === '+' && parseNum(document.getElementById('cardAmount').value) >= total - 0.5) edCalc.rub = { total: total, crypto: 0, usdt: '', all: false };
     else edCalc.rub = null;
@@ -5827,9 +5853,16 @@ function edCalcAfter_() {
     } else if (r && r.crypto > 0 && r.usdt !== '') {
       var a = document.getElementById('rubAllCheck');
       if (!a.checked) { a.checked = true; rubAllToggle(); }
-      document.getElementById('rubCryptoSum').value = fmtMoney(r.all ? total : Math.min(r.crypto, total), 'RUB');
+      var rfN = edCalc.refund && edCalc.refund.folded ? edCalc.refund.n : 0;
+      document.getElementById('rubCryptoSum').value = fmtMoney(rfN ? total + rfN : (r.all ? total : Math.min(r.crypto, total)), 'RUB');
       document.getElementById('rubUsdt').value = fmtMoney(r.usdt, 'USDT');
       onRubCryptoSum();
+    }
+    if (edCalc.refund && edCalc.refund.n > 0) {
+      var cn = document.getElementById('cardCheck');
+      if (!cn.checked) { cn.checked = true; cardToggle(); }
+      document.getElementById('cardAmount').value = fmtMoney(edCalc.refund.n, 'RUB');
+      cardPick('-');
     } else if (r && r.crypto <= 0) {
       var c2 = document.getElementById('cardCheck');
       if (!c2.checked) { c2.checked = true; cardToggle(); }
