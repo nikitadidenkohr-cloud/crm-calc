@@ -2253,21 +2253,33 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   <div class="pm-card">
     <h3>Рубли по этой операции</h3>
     <div class="pm-op" id="bdRubOp"></div>
-    <div class="help"><b>Почему показан этот экран.</b> Операция вносится задним числом, и клиент отдал безналичные рубли. Курса того дня в таблице может уже не быть, поэтому цену этих рублей нужно указать сейчас. Либо рубли ушли в крипту через партнёра — тогда впишите, сколько USDT пришло, и курс посчитается сам. Либо они остались на личной карте — тогда это хвост, курс ему назначит закрытие кассы.</div>
+    <div class="help"><b>Почему показан этот экран.</b> Операция вносится задним числом, и клиент отдал безналичные рубли. Курса того дня в таблице может уже не быть, поэтому цену этих рублей нужно указать сейчас. Отметьте то же, что отметили бы в блоке «Рубли на входе»: сколько рублей ушло в крипту и сколько USDT пришло (курс посчитается сам), и что приняли на свою карту или отправили со своей карты. Галочки можно ставить обе. Если в крипту ушло больше суммы обмена, потому что разницу вернули клиенту со своей карты, отметьте обе: в крипте — всю сумму, на карте — «− отправили со своей карты» на разницу.</div>
 
-    <div class="pm-seg">
-      <button type="button" id="bdRubBtn_crypto" onclick="bdRubPick('crypto')">Ушли в крипту</button>
-      <button type="button" id="bdRubBtn_card" onclick="bdRubPick('card')">На личную карту</button>
+    <div class="checkbox-row">
+      <input type="checkbox" id="bdRubCryptoCheck" onchange="bdRubSync_()">
+      <label style="margin:0;">Приняли в крипте</label>
     </div>
-    <div class="pm-hint" id="bdRubHint"></div>
-
     <div id="bdRubCryptoBox" style="display:none;">
-      <label>Сумма RUB, ушедшая в крипту</label>
+      <label>Сумма RUB, принятая в крипте</label>
       <input type="text" id="bdRubCryptoSum" inputmode="decimal" autocomplete="off" oninput="fmtInput(this, 0); bdRubCalcHint()">
       <label>USDT пришло за эту сумму</label>
       <input type="text" id="bdRubUsdt" inputmode="decimal" autocomplete="off" oninput="fmtInput(this, 4); bdRubCalcHint()">
       <div id="bdRubRateCalc" style="color:#274e13;font-size:13px;margin-top:6px;"></div>
     </div>
+
+    <div class="checkbox-row">
+      <input type="checkbox" id="bdRubCardCheck" onchange="bdRubSync_()">
+      <label style="margin:0;">Приняли / отдали с личной карты</label>
+    </div>
+    <div id="bdRubCardBox" style="display:none;">
+      <label>Сумма, RUB</label>
+      <input type="text" id="bdRubCardSum" inputmode="decimal" autocomplete="off" oninput="fmtInput(this, 0); bdRubCalcHint()">
+      <div class="pm-seg" style="margin-top:8px;">
+        <button type="button" id="bdRubCardPlus" onclick="bdRubCardPick('+')">+ приняли на свою карту</button>
+        <button type="button" id="bdRubCardMinus" onclick="bdRubCardPick('-')">− отправили со своей карты</button>
+      </div>
+    </div>
+    <div class="pm-hint" id="bdRubHint" style="color:#274e13;font-size:13px;margin-top:10px;"></div>
 
     <div class="error" id="bdRubError" style="display:none;"></div>
     <button type="button" class="btn-confirm" onclick="bdRubApply()">Применить и посчитать</button>
@@ -3641,8 +3653,8 @@ function mcApply(b, res) {
   if (edCalc) edCalcAfter_();
 }
 
-var bdRubState = null;     // { mode:'crypto'|'card', cryptoSum, usdt, cardAmount }
-var bdRubMode = '';
+var bdRubState = null;     // { mode:'crypto'|'card', cryptoSum, usdt, cardAmount (со знаком: минус — отправили со своей карты) }
+var bdRubCardSign = '';
 var bdRubPending = null;
 
 function bdRubNeeded() {
@@ -3652,9 +3664,12 @@ function bdRubNeeded() {
 }
 
 function bdRubReset() {
-  bdRubState = null; bdRubMode = ''; bdRubPending = null;
-  ['bdRubCryptoSum', 'bdRubUsdt'].forEach(function (id) {
+  bdRubState = null; bdRubCardSign = ''; bdRubPending = null;
+  ['bdRubCryptoSum', 'bdRubUsdt', 'bdRubCardSum'].forEach(function (id) {
     var e = document.getElementById(id); if (e) e.value = '';
+  });
+  ['bdRubCryptoCheck', 'bdRubCardCheck'].forEach(function (id) {
+    var e = document.getElementById(id); if (e) e.checked = false;
   });
   var r = document.getElementById('bdRubRateCalc'); if (r) r.innerText = '';
 }
@@ -3666,68 +3681,126 @@ function bdRubOpen() {
   document.getElementById('bdRubOp').innerText =
     'За ' + dayLabelLocal(opDateValue()) + ': клиент отдал ' + fmtMoney(sum, 'RUB') + ' RUB безнал';
   document.getElementById('bdRubError').style.display = 'none';
-  bdRubPick(bdRubMode || 'crypto');
+  var cc = document.getElementById('bdRubCryptoCheck'), kc = document.getElementById('bdRubCardCheck');
+  if (!cc.checked && !kc.checked) cc.checked = true;
   if (document.getElementById('bdRubCryptoSum').value === '') {
     document.getElementById('bdRubCryptoSum').value = fmtMoney(sum, 'RUB');
   }
-  bdRubCalcHint();
+  bdRubSync_();
   document.getElementById('bdRubModal').style.display = 'flex';
 }
 
 function bdRubClose() { document.getElementById('bdRubModal').style.display = 'none'; }
 
-function bdRubPick(m) {
-  bdRubMode = m;
-  document.getElementById('bdRubBtn_crypto').classList.toggle('on', m === 'crypto');
-  document.getElementById('bdRubBtn_card').classList.toggle('on', m === 'card');
-  document.getElementById('bdRubCryptoBox').style.display = m === 'crypto' ? 'block' : 'none';
-  document.getElementById('bdRubHint').innerText = m === 'crypto'
-    ? 'Курс операции посчитается сам: принятые рубли ÷ пришедшие USDT. По нему считается процент и доход. Если в крипту ушла не вся сумма, остаток станет хвостом.'
-    : 'Вся сумма осталась на карте — это хвост. Курс ему назначит закрытие кассы по среднему курсу того дня, до этого доход по операции пустой.';
+function bdRubSync_() {
+  var cc = document.getElementById('bdRubCryptoCheck').checked, kc = document.getElementById('bdRubCardCheck').checked;
+  document.getElementById('bdRubCryptoBox').style.display = cc ? 'block' : 'none';
+  document.getElementById('bdRubCardBox').style.display = kc ? 'block' : 'none';
+  if (cc && document.getElementById('bdRubCryptoSum').value === '') {
+    document.getElementById('bdRubCryptoSum').value = fmtMoney(bdRubSum_(), 'RUB');
+  }
   document.getElementById('bdRubError').style.display = 'none';
   bdRubCalcHint();
 }
 
-function bdRubCalcHint() {
-  var el = document.getElementById('bdRubRateCalc');
-  if (!el || bdRubMode !== 'crypto') { if (el) el.innerText = ''; return; }
+function bdRubCardPick(sign) {
+  bdRubCardSign = sign;
+  document.getElementById('bdRubError').style.display = 'none';
+  bdRubCalcHint();
+}
+
+// Разбор окна. Те же правила, что у блока «Рубли на входе» (normalizeRubBlock):
+// крипта меньше суммы обмена — остаток хвостом плюсом; больше — только с минусом с карты ровно на разницу (возврат клиенту).
+function bdRubRead_() {
   var sum = bdRubSum_();
-  var base = parseNum(document.getElementById('bdRubCryptoSum').value);
-  if (isNaN(base) || base <= 0) base = sum;
+  var cc = document.getElementById('bdRubCryptoCheck').checked, kc = document.getElementById('bdRubCardCheck').checked;
+  var r = { sum: sum, crypto: cc, card: kc, cs: 0, usdt: NaN, cardN: 0, sign: bdRubCardSign, error: '', hint: '', state: null };
+  if (!cc && !kc) { r.error = 'Отметьте, куда ушли рубли: в крипту, на личную карту или и то и другое'; return r; }
+  if (kc) {
+    var n = parseNum(document.getElementById('bdRubCardSum').value);
+    if (isNaN(n) || n <= 0) { r.error = 'Личная карта: впишите сумму больше нуля'; return r; }
+    if (!bdRubCardSign) { r.error = 'Личная карта: выберите плюс (приняли) или минус (отправили)'; return r; }
+    r.cardN = Math.round(n);
+  }
+  var cardSigned = kc ? (bdRubCardSign === '-' ? -r.cardN : r.cardN) : 0;
+  if (!cc) {
+    if (cardSigned < 0) { r.error = 'Минус с карты бывает только вместе с крипто-платежом: отметьте «Приняли в крипте»'; return r; }
+    if (Math.abs(r.cardN - sum) > 0.5) {
+      r.error = r.cardN > sum
+        ? 'На карте ' + fmtMoney(r.cardN, 'RUB') + ' RUB — больше суммы обмена (' + fmtMoney(sum, 'RUB') + '). Проверьте сумму'
+        : 'На карту принято ' + fmtMoney(r.cardN, 'RUB') + ' из ' + fmtMoney(sum, 'RUB') + ' RUB. Остальное ушло в крипту — отметьте «Приняли в крипте»';
+      return r;
+    }
+    r.hint = 'Вся сумма ' + fmtMoney(sum, 'RUB') + ' RUB на карте — это хвост. Курс ему назначит закрытие кассы по среднему курсу того дня, до этого доход по операции пустой';
+    r.state = { mode: 'card', cryptoSum: 0, usdt: 0, cardAmount: Math.round(sum) };
+    return r;
+  }
+  var raw = document.getElementById('bdRubCryptoSum').value;
+  var cs = parseNum(raw);
+  if (raw === '' || isNaN(cs)) cs = sum;
+  if (cs <= 0) { r.error = 'Сумма в крипте должна быть больше нуля. Если в крипту не ушло ничего, снимите эту галочку и отметьте карту'; return r; }
+  cs = Math.round(cs); r.cs = cs;
+  var cardAmount = 0;
+  if (cs > sum + 0.5) {
+    var over = Math.round(cs - sum);
+    if (cardSigned >= 0) {
+      r.error = 'В крипте ' + fmtMoney(cs, 'RUB') + ' — больше суммы обмена (' + fmtMoney(sum, 'RUB') + ') на ' + fmtMoney(over, 'RUB') +
+        ' RUB. Если разницу вернули клиенту со своей карты, отметьте «Приняли / отдали с личной карты» → «− отправили со своей карты» на ' + fmtMoney(over, 'RUB') + ' RUB. Иначе проверьте сумму';
+      return r;
+    }
+    if (Math.abs(-cardSigned - over) > 0.5) {
+      r.error = 'В крипту ушло ' + fmtMoney(cs, 'RUB') + ', обмен ' + fmtMoney(sum, 'RUB') + ' — разница ' + fmtMoney(over, 'RUB') +
+        ' RUB, а со своей карты отправлено ' + fmtMoney(-cardSigned, 'RUB') + '. Эти суммы должны совпасть';
+      return r;
+    }
+    cardAmount = cardSigned;
+    r.hint = 'Возврат клиенту ' + fmtMoney(over, 'RUB') + ' RUB со своей карты: в крипту ушло ' + fmtMoney(cs, 'RUB') + ', обмен ' + fmtMoney(sum, 'RUB') +
+      '. В реестр запишется сумма ' + fmtMoney(cs, 'RUB') + ' и «Райф +-» −' + fmtMoney(over, 'RUB') + ': доход считается только с обмена';
+  } else {
+    var tail = Math.round(sum - cs);
+    if (cardSigned > 0 && Math.abs(cardSigned - tail) > 0.5) {
+      r.error = 'В крипте ' + fmtMoney(cs, 'RUB') + ' и на карте ' + fmtMoney(cardSigned, 'RUB') + ' — вместе должно получиться ' + fmtMoney(sum, 'RUB') +
+        ' RUB (сумма обмена). Проверьте суммы';
+      return r;
+    }
+    if (cardSigned < 0) {
+      cardAmount = cardSigned;
+      r.hint = (tail > 0 ? 'Хвост: ' + fmtMoney(tail, 'RUB') + ' RUB уйдут в «Райф +-» плюсом. ' : '') + 'Со своей карты отправлено ' + fmtMoney(-cardSigned, 'RUB') + ' RUB: в «Райф +-» запишется минус';
+    } else {
+      cardAmount = tail;
+      r.hint = tail > 0
+        ? 'Хвост: ' + fmtMoney(tail, 'RUB') + ' RUB уйдут в «Райф +-» плюсом, курс им назначит закрытие кассы'
+        : 'Хвоста нет: в крипту ушла вся сумма обмена';
+    }
+  }
   var u = parseNum(document.getElementById('bdRubUsdt').value);
-  if (document.getElementById('bdRubUsdt').value === '' || isNaN(u) || u <= 0) { el.innerText = ''; return; }
-  var tail = Math.round(sum - base);
-  el.innerText = 'Курс по операции: ' + fmtMoney(base / u, 'RATE') + ' ₽ за USDT' +
-    (tail > 0 ? '. Остаток ' + fmtMoney(tail, 'RUB') + ' RUB уйдёт в хвост' : '');
+  r.usdt = u;
+  if (document.getElementById('bdRubUsdt').value === '' || isNaN(u) || u <= 0) { r.error = r.error || 'Впишите, сколько USDT пришло за эти рубли'; r.noUsdt = true; return r; }
+  var rate = cs / u;
+  if (rate < 40 || rate > 200) {
+    r.error = 'Курс ' + fmtMoney(rate, 'RATE') + ' ₽ за USDT не похож на правду. Проверьте суммы'; return r;
+  }
+  r.rate = rate;
+  r.state = { mode: 'crypto', cryptoSum: cs, usdt: u, cardAmount: cardAmount };
+  return r;
+}
+
+function bdRubCalcHint() {
+  var p = document.getElementById('bdRubCardPlus'), m = document.getElementById('bdRubCardMinus');
+  if (p) { p.classList.toggle('on', bdRubCardSign === '+'); m.classList.toggle('on', bdRubCardSign === '-'); }
+  var el = document.getElementById('bdRubRateCalc'), h = document.getElementById('bdRubHint');
+  var r = bdRubRead_();
+  if (el) el.innerText = r.rate ? 'Курс по операции: ' + fmtMoney(r.rate, 'RATE') + ' ₽ за USDT' : '';
+  var showErr = !r.hint && r.error && !r.noUsdt && (r.crypto || r.card);
+  if (h) { h.innerText = r.hint || (showErr ? r.error : ''); h.style.color = showErr ? '#b00020' : '#274e13'; }
 }
 
 function bdRubApply() {
   var err = document.getElementById('bdRubError');
-  var sum = bdRubSum_();
   err.style.display = 'none';
-  if (bdRubMode === 'card') {
-    bdRubState = { mode: 'card', cryptoSum: 0, usdt: 0, cardAmount: sum };
-  } else if (bdRubMode === 'crypto') {
-    var raw = document.getElementById('bdRubCryptoSum').value;
-    var base = parseNum(raw);
-    if (raw === '' || isNaN(base) || base <= 0) base = sum;
-    if (base > sum + 0.5) {
-      err.innerText = 'В крипту ушло больше суммы обмена (' + fmtMoney(sum, 'RUB') + ' RUB). Проверьте';
-      err.style.display = 'block'; return;
-    }
-    var u = parseNum(document.getElementById('bdRubUsdt').value);
-    if (document.getElementById('bdRubUsdt').value === '' || isNaN(u) || u <= 0) {
-      err.innerText = 'Впишите, сколько USDT пришло за эти рубли'; err.style.display = 'block'; return;
-    }
-    var rate = base / u;
-    if (rate < 40 || rate > 200) {
-      err.innerText = 'Курс ' + fmtMoney(rate, 'RATE') + ' ₽ за USDT не похож на правду. Проверьте суммы';
-      err.style.display = 'block'; return;
-    }
-    bdRubState = { mode: 'crypto', cryptoSum: base, usdt: u, cardAmount: Math.round(sum - base) };
-  } else {
-    err.innerText = 'Выберите, куда ушли рубли'; err.style.display = 'block'; return;
-  }
+  var r = bdRubRead_();
+  if (r.error || !r.state) { err.innerText = r.error || 'Проверьте суммы'; err.style.display = 'block'; return; }
+  bdRubState = r.state;
   var p = bdRubPending;
   bdRubPending = null;
   bdRubClose();
@@ -3754,11 +3827,12 @@ function bdRubApplyToForm() {
     document.getElementById('rubUsdt').value = fmtMoney(bdRubState.usdt, 'USDT');
     onRubCryptoSum(); onRubUsdt();
   }
-  if (Number(bdRubState.cardAmount) > 0) {
+  var ca = Number(bdRubState.cardAmount);
+  if (isFinite(ca) && ca !== 0) {
     var ck = document.getElementById('cardCheck');
     if (ck && !ck.checked) { ck.checked = true; cardToggle(); }
-    document.getElementById('cardAmount').value = fmtMoney(bdRubState.cardAmount, 'RUB');
-    cardPick('+');
+    document.getElementById('cardAmount').value = fmtMoney(Math.abs(ca), 'RUB');
+    cardPick(ca < 0 ? '-' : '+');
   }
 }
 
@@ -5808,7 +5882,7 @@ function edCalcBd_() {
   else if (r.usdt !== '') {
     var rf = edCalc.refund && edCalc.refund.folded ? edCalc.refund.n : 0;
     var cs = rf ? sum + rf : (r.all ? sum : Math.min(r.crypto, sum));
-    bdRubState = { mode: 'crypto', cryptoSum: cs, usdt: r.usdt, cardAmount: rf ? 0 : Math.round(sum - cs) };
+    bdRubState = { mode: 'crypto', cryptoSum: cs, usdt: r.usdt, cardAmount: rf ? -rf : Math.round(sum - cs) };
   }
 }
 
