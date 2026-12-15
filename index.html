@@ -1070,8 +1070,11 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmStPanel\')">Статусы сделок</button>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmRpPanel\')">Автоответы</button>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmChPanel\')">Каналы заявок</button>' +
-          '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmSecPanel\')">Разделы CRM</button></div>'
-        : '';
+          '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmSecPanel\')">Разделы CRM</button>' +
+          '<button type="button" class="btn-calc" id="crmPushBtn" onclick="crmCab.push()">Пуш в таблицу</button></div>'
+        : (crmRole() === 'senior'
+          ? '<div class="card"><h3>Таблица</h3><button type="button" class="btn-calc" id="crmPushBtn" onclick="crmCab.push()">Пуш в таблицу</button></div>'
+          : '');
       tourTrainRender();
       crmFetch('/crm/stats', {}, 'POST', function (r) {
         var who = opsEl('crmCabWho'), st = opsEl('crmCabStats');
@@ -1085,6 +1088,20 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
           cabStatRow('Новых сделок', r.week.new) + cabStatRow('Взял(а) ты', r.week.taken) + cabStatRow('Завершено', r.week.closed) +
           '<div class="help" style="margin-top:6px;">Обновлено ' + opsEsc(r.at || '') + '</div>';
       }, function (e) { var st = opsEl('crmCabStats'); if (st) st.innerHTML = '<div class="help">Статистика не загрузилась: ' + opsEsc(String((e && e.message) || e)) + '</div>'; });
+    },
+    push: function () {
+      var b = opsEl('crmPushBtn');
+      if (!b || b.disabled) return;
+      b.disabled = true;
+      b.textContent = 'Выгружаю в таблицу… до 3 минут';
+      crmFetch('/mirror/push', {}, 'POST', function (r) {
+        b.disabled = false;
+        if (!r || r.error) { b.textContent = 'Не выгрузилось: ' + ((r && r.error) || 'нет ответа') + '. Нажмите ещё раз'; return; }
+        b.textContent = (r.text || 'Готово') + ((r.errors && r.errors.length) ? '. Ошибки: ' + r.errors.join('; ') : '');
+      }, function (e) {
+        b.disabled = false;
+        b.textContent = 'Не выгрузилось: ' + String((e && e.message) || e) + '. Нажмите ещё раз';
+      });
     },
     open: function (id) {
       if (crmRole() !== 'owner') return;
