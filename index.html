@@ -3862,20 +3862,59 @@ function rbPick(n) {
   }
 }
 
+var r100Last = null, r100Pin = null, r100CopyTxt = '';
+
+function r100Amt_(x, cur) {
+  var v = Math.round(Number(x) * 10000) / 10000;
+  var p = String(v).split('.');
+  p[0] = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  return p.join(',') + ' ' + (CLI_SYM[cur] || cur);
+}
+
+function r100Text_(rv, from) {
+  var a = function (x) { return r100Amt_(x, from); }, d = function (x) { return r100Amt_(x, 'VND'); };
+  var vs = [rv.down, rv.up].filter(function (x) { return x; });
+  var t = 'Небольшое уточнение по выдаче \ud83d\ude42\n\n' +
+    'Наличные мы выдаём суммами, кратными 100 000 \u20ab: так деньги быстрее пересчитать при встрече, а банкомат выдаёт сумму без мелких купюр.\n\n' +
+    'Ваш расчёт: вы отдаёте ' + a(rv.sumFrom) + ', получаете ' + d(rv.sumTo) + '.\n';
+  if (vs.length === 2) {
+    t += 'Предлагаю округлить одним из двух вариантов:\n\n' +
+      '1\ufe0f\u20e3 Вы отдаёте ' + a(vs[0].sumFrom) + ' \u2014 получаете ' + d(vs[0].sumTo) + '\n' +
+      '2\ufe0f\u20e3 Вы отдаёте ' + a(vs[1].sumFrom) + ' \u2014 получаете ' + d(vs[1].sumTo) + '\n\n' +
+      'Курс остаётся тем же, меняется только сумма. Какой вариант вам удобнее?';
+  } else {
+    t += 'Предлагаю округлить так:\n\n' +
+      'Вы отдаёте ' + a(vs[0].sumFrom) + ' \u2014 получаете ' + d(vs[0].sumTo) + '\n\n' +
+      'Курс остаётся тем же, меняется только сумма. Подходит?';
+  }
+  return t;
+}
+
 function r100Html_(res) {
-  if (edCalc || bdActive() || (lastCalc && lastCalc.pairs) || mode !== 'direct') return '';
-  if (!lastCalc || lastCalc.valTo !== 'VND') return '';
-  var v = Number(res.sumTo);
-  if (!(v > 0) || v % 100000 === 0) return '';
-  var dn = Math.floor(v / 100000) * 100000, up = dn + 100000;
+  r100Last = null;
+  if (edCalc || bdActive() || (lastCalc && lastCalc.pairs)) return '';
+  if (!lastCalc || lastCalc.valTo !== 'VND' || lastCalc.formTo !== 'нал') return '';
+  var rv = res.r100;
+  if (!rv || !(rv.down || rv.up)) return '';
+  r100Last = { rv: rv, valFrom: lastCalc.valFrom, formFrom: lastCalc.formFrom || '', valTo: lastCalc.valTo, formTo: lastCalc.formTo || '' };
+  r100CopyTxt = r100Text_(rv, lastCalc.valFrom);
   var h = '<div class="pm-seg" style="margin-top:10px;">';
-  if (dn > 0) h += '<button type="button" onclick="r100Go(' + dn + ')">\u25bc ' + fmtMoney(dn, 'VND') + '</button>';
-  h += '<button type="button" onclick="r100Go(' + up + ')">\u25b2 ' + fmtMoney(up, 'VND') + '</button></div>' +
-    '<div style="text-align:center;color:#666;font-size:13px;margin-top:4px;">Округление выдачи до 100 тысяч \u20ab: сумма клиента пересчитается обратным расчётом</div>';
+  if (rv.down) h += '<button type="button" onclick="r100Go(\'down\')">\u25bc ' + fmtMoney(rv.down.sumTo, 'VND') + '</button>';
+  if (rv.up) h += '<button type="button" onclick="r100Go(\'up\')">\u25b2 ' + fmtMoney(rv.up.sumTo, 'VND') + '</button>';
+  h += '</div>' +
+    '<div class="pm-seg" style="margin-top:6px;"><button type="button" style="white-space:nowrap;" onclick="r100CopyTap_()">\ud83d\udccb Округление</button></div>' +
+    '<div class="cr-copied" id="r100Copied" style="text-align:center;"></div>' +
+    '<div style="text-align:center;color:#666;font-size:13px;margin-top:2px;">Выдача до 100 тысяч \u20ab по курсу этого расчёта: \u25bc/\u25b2 применить, «Округление» \u2014 скопировать клиенту оба варианта</div>';
   return h;
 }
 
-function r100Go(v) {
+function r100CopyTap_() { copyText(r100CopyTxt, document.getElementById('r100Copied')); }
+
+function r100Go(k) {
+  var L = r100Last;
+  if (!L || !L.rv[k]) return;
+  var v = L.rv[k].sumTo;
+  r100Pin = { fixed: L.rv.fixed, valFrom: L.valFrom, formFrom: L.formFrom, valTo: L.valTo, formTo: L.formTo, sumTo: v };
   var city = document.getElementById('opCity').value;
   switchTab('reverse');
   var oc = document.getElementById('opCity');
@@ -3883,6 +3922,14 @@ function r100Go(v) {
   cityEcho();
   document.getElementById('sumTo').value = fmtMoney(v, 'VND');
   doCalc();
+}
+
+function r100PinApply_(payload) {
+  var P = r100Pin;
+  if (!P) return;
+  var same = !edCalc && !payload.facts && payload.mode === 'reverse' && payload.valFrom === P.valFrom && (payload.formFrom || '') === P.formFrom &&
+    payload.valTo === P.valTo && (payload.formTo || '') === P.formTo && Math.round(Number(payload.sumTo)) === P.sumTo;
+  if (same) payload.fixed = P.fixed; else r100Pin = null;
 }
 
 function cliCopyHtml_(res) {
@@ -3967,6 +4014,7 @@ function doCalc() {
     }
   }
 
+  r100PinApply_(payload);
   runCalc(payload);
 }
 
