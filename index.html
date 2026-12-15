@@ -5746,6 +5746,38 @@ function edCalcOpen(gi) {
 
 function edNum_(v) { var x = Number(v); return (v === null || v === undefined || v === '' || !isFinite(x)) ? 0 : x; }
 
+function edPartnerPrefill_(rows) {
+  var seen = {};
+  (rows || []).forEach(function (r) {
+    var p = { valFrom: r.recv_cur, formFrom: r.recv_cur === 'USDT' ? '' : (r.recv_form || ''), valTo: r.give_cur, formTo: r.give_cur === 'USDT' ? '' : (r.give_form || '') };
+    var key = pmKey(p);
+    if (seen[key]) return;
+    var st = String(r.partner_settle || '').trim(), choice = '', rate = 0;
+    var rubCash = (p.valFrom === 'RUB' && p.formFrom === 'нал') || (p.valTo === 'RUB' && p.formTo === 'нал');
+    var fxGives = (p.valFrom === 'USD' || p.valFrom === 'EUR') && p.formFrom === 'нал';
+    var fxGets = (p.valTo === 'USD' || p.valTo === 'EUR') && p.formTo === 'нал';
+    if (rubCash) {
+      var vnd = edNum_(r.rate_rub_cash_vnd), usdt = edNum_(r.rate_rub_cash_usdt);
+      if (st !== 'VND нал' && st !== 'USDT') st = vnd > 0 ? 'VND нал' : (usdt > 0 ? 'USDT' : '');
+      rate = st === 'VND нал' ? vnd : (st === 'USDT' ? usdt : 0);
+      choice = rate > 0 ? st : '';
+    } else if (fxGives || fxGets) {
+      if (r.via_partner === false && !r.old_usd) choice = 'cash';
+      else if (r.via_partner === true && (st === 'VND нал' || st === 'USDT')) {
+        rate = edNum_(r.partner_fx_rate);
+        if (!(rate > 0)) {
+          var qty = fxGives ? edNum_(r.recv_sum) : (edNum_(r.calc_sum) || edNum_(r.fact_sum));
+          rate = qty > 0 ? edNum_(r.partner_sum) / qty : 0;
+        }
+        if (rate > 0) { rate = st === 'USDT' ? Math.round(rate * 10000) / 10000 : Math.round(rate); choice = st; }
+      }
+    }
+    if (!choice) return;
+    seen[key] = true;
+    pmLast[key] = { choice: choice, rate: choice === 'cash' ? '' : String(rate) };
+  });
+}
+
 function edSetSel_(id, v) {
   var el = document.getElementById(id);
   if (!el) return;
@@ -5783,6 +5815,7 @@ function edCalcStart_(res) {
   resetAfterConfirm(true);
   edCalc = { base: res.base, key: res.key, today: res.today, revision: res.revision || '', stamps: {}, orig: [], dateSel: res.key, rub: null, wr: null, dirty: false };
   rows.forEach(function (r) { edCalc.stamps[r.id] = r.updated_at; });
+  edPartnerPrefill_(rows);
   var pay = parts.filter(function (x) { return x.kind === 'платёж'; });
   var same = rows.every(function (r) { return r.recv_cur === rows[0].recv_cur && (r.recv_form || '') === (rows[0].recv_form || '') && r.give_cur === rows[0].give_cur && (r.give_form || '') === (rows[0].give_form || ''); });
   var wr = rows.length > 1 && same && pay.length === rows.length && rows[0].recv_cur === 'RUB';
