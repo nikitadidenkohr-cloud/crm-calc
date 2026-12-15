@@ -3877,6 +3877,7 @@ function r100Text_(rv, from) {
   var t = 'Небольшое уточнение по выдаче \ud83d\ude42\n\n' +
     'Наличные мы выдаём суммами, кратными 100 000 \u20ab: так деньги быстрее пересчитать при встрече, а банкомат выдаёт сумму без мелких купюр.\n\n' +
     'Ваш расчёт: вы отдаёте ' + a(rv.sumFrom) + ', получаете ' + d(rv.sumTo) + '.\n';
+  if (rv.delivery) t += 'Доставка ' + d(rv.delivery) + ' уже учтена во всех суммах.\n';
   if (vs.length === 2) {
     t += 'Предлагаю округлить одним из двух вариантов:\n\n' +
       '1\ufe0f\u20e3 Вы отдаёте ' + a(vs[0].sumFrom) + ' \u2014 получаете ' + d(vs[0].sumTo) + '\n' +
@@ -3942,6 +3943,7 @@ function cliCopyHtml_(res) {
     var per = lastCalc.valFrom === 'VND' ? sym(lastCalc.valTo) : sym(lastCalc.valFrom);
     txt += '\nКурс: ' + fmtRate(Math.round(res.rate * 100) / 100) + ' за 1 ' + per;
   }
+  if (lastCalc.delivery) txt += '\nДоставка ' + fmtMoney(lastCalc.delivery.fee, 'VND') + ' ' + sym('VND') + ' учтена';
   cliCopyTxt = txt;
   return '<div style="margin-top:10px;"><label style="font-size:13px;color:#555;">Расчёт для клиента <span style="color:#888;font-weight:normal;">(нажмите, чтобы скопировать)</span></label>' +
     '<div class="cr-text" data-ready="1" onclick="cliCopyTap_()">' + escHtml(txt).replace(/\n/g, '<br>') + '</div>' +
@@ -4057,6 +4059,14 @@ function runCalc(payload) {
       lastCalc.rate = res.type === 'Курс' ? res.rate : '';
       lastCalc.rawRates = res.rawRates;
       lastCalc.partnerInfo = res.partnerInfo;
+      lastCalc.delivery = res.delivery || null;
+
+      var dlvLine = '';
+      if (res.delivery) {
+        dlvLine = mode === 'direct'
+          ? '<div style="text-align:center;color:#b45f06;font-size:13px;">Вычтена доставка ' + fmtMoney(res.delivery.fee, 'VND') + ' \u20ab: по курсу насчитано ' + fmtMoney(res.delivery.gross, 'VND') + ' \u20ab</div>'
+          : '<div style="text-align:center;color:#b45f06;font-size:13px;">В оплате учтена доставка ' + fmtMoney(res.delivery.fee, 'VND') + ' \u20ab: на руки ' + fmtMoney(res.delivery.net, 'VND') + ' \u20ab</div>';
+      }
 
       var infoLine = res.type === 'Курс' ? 'Курс: ' + (Number(res.rate) % 1 ? fmtRate(Math.round(res.rate * 100) / 100) : fmtRate(res.rate)) : '';
       if (res.oldUsd) {
@@ -4065,7 +4075,7 @@ function runCalc(payload) {
       }
 
       var rawCur = mode === 'direct' ? payload.valTo : payload.valFrom;
-      var rawFinal = mode === 'direct' ? res.sumTo : res.sumFrom;
+      var rawFinal = mode === 'direct' ? (res.delivery ? res.delivery.gross : res.sumTo) : res.sumFrom;
       var rawLine = '';
       if (typeof res.rawSum === 'number' && Math.abs(res.rawSum - rawFinal) > Math.pow(10, -decFor(rawCur)) / 2) {
         var rawTxt = Number(res.rawSum).toLocaleString('ru-RU', { minimumFractionDigits: rawCur === 'USDT' ? 4 : 2, maximumFractionDigits: rawCur === 'USDT' ? 4 : 2 });
@@ -4087,12 +4097,12 @@ function runCalc(payload) {
         document.getElementById('sumTo').value = fmtMoney(res.sumTo, payload.valTo);
         document.getElementById('calcResult').innerHTML =
           '<div class="result">К выдаче: ' + fmtMoney(res.sumTo, payload.valTo) + ' ' + payload.valTo + '</div>' +
-          (infoLine ? '<div style="text-align:center;color:#888;">' + infoLine + '</div>' : '') + rawLine;
+          (infoLine ? '<div style="text-align:center;color:#888;">' + infoLine + '</div>' : '') + dlvLine + rawLine;
       } else {
         lastCalc.sumFrom = res.sumFrom;
         document.getElementById('sumFrom').value = fmtMoney(res.sumFrom, payload.valFrom);
         document.getElementById('calcResult').innerHTML =
-          '<div class="result">К оплате: ' + fmtMoney(res.sumFrom, payload.valFrom) + ' ' + payload.valFrom + '</div>' +
+          '<div class="result">К оплате: ' + fmtMoney(res.sumFrom, payload.valFrom) + ' ' + payload.valFrom + '</div>' + dlvLine +
           (infoLine ? '<div style="text-align:center;color:#888;">' + infoLine + '</div>' : '') + rawLine;
       }
 
@@ -7782,6 +7792,7 @@ function collectExchange() {
   lastCalc.source = document.getElementById('source').value;
   lastCalc.comment = document.getElementById('comment').value;
   if (Number(lastCalc.rateBonus) > 0) lastCalc.comment = (lastCalc.comment ? lastCalc.comment + ' \u00b7 ' : '') + 'бонус +' + lastCalc.rateBonus + ' к курсу';
+  if (lastCalc.delivery && Number(lastCalc.delivery.fee) > 0 && !lastCalc.pairs) lastCalc.comment = (lastCalc.comment ? lastCalc.comment + ' \u00b7 ' : '') + 'доставка ' + fmtMoney(lastCalc.delivery.fee, 'VND') + ' \u20ab вычтена из выдачи';
 
   lastCalc.actualGiven = '';
   lastCalc.actualGot = '';
