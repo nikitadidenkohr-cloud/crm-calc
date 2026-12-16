@@ -1512,6 +1512,10 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     ['click', 'change', 'input'].forEach(function (ev) { document.addEventListener(ev, tourAct, true); });
     document.addEventListener('focusout', tourBlur, true);
   }
+  function tourCitySet() {
+    var c = tEl('opCity');
+    return !!c && c.value !== '';
+  }
   function tourCopied(id) {
     var el = tEl(id);
     return !!el && /Скопировано/.test(el.textContent || '');
@@ -1529,11 +1533,14 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       { el: tourId('btnCalc'), text: '<b>Нажми «Посчитать».</b><br>Калькулятор сам возьмёт курс по лесенке для этой суммы.', cond: function () { return tourCalced('direct', 'sumTo', 'RUB'); } },
       { el: tourId('calcResult'), manual: true, text: '<b>К выдаче</b> — столько донгов отдаём клиенту.<br>Если сумма обмена меньше 20 000 ₽ (или 500 USDT/USD/EUR), из выдачи уже вычтена доставка 100 000 ₫ — вручную ничего вычитать не нужно.' },
       { el: tourQ('button[onclick="r100CopyTap_()"]'), skip: function () { return !W.r100Last; }, text: '<b>Округление.</b><br>Наличные выдаём суммами, кратными 100 000 ₫. Кнопка «Округление» копирует готовое сообщение клиенту с двумя вариантами — нажми её и глянь, что скопировалось. Кнопки ▼/▲ рядом сразу применяют вариант по тому же курсу.', cond: function () { return tourCopied('r100Copied'); } },
-      { el: tourId('modeReverse'), text: '<b>Обратный расчёт.</b><br>Клиент говорит: «хочу получить 30 000 000 ₫». Включи режим «Обратный».', cond: function () { return W.mode === 'reverse'; } },
+      { el: tourId('modeReverse'), text: '<b>Обратный расчёт.</b><br>Клиент говорит: «хочу получить 30 000 000 ₫». Включи режим «Обратный». После переключения город сбрасывается — выберешь его на следующем шаге.', cond: function () { return W.mode === 'reverse'; } },
+      { el: tourId('cityBtns'), skip: tourCitySet, text: '<b>Снова город.</b><br>При смене режима город сбрасывается, а без города калькулятор закрыт. Нажми «Дананг».', cond: tourCitySet },
       { el: tourId('sumTo'), inputId: 'sumTo', text: '<b>Сумма к получению.</b><br>Впиши 30 000 000 — столько клиент хочет получить на руки.', cond: function () { return W.mode === 'reverse' && tourInput('sumTo', 30000000); } },
       { el: tourId('btnCalc'), text: '<b>Нажми «Посчитать».</b>', cond: function () { return tourCalced('reverse', 'sumFrom') && tourNum('sumTo', 25000000); } },
       { el: tourId('calcResult'), manual: true, text: '<b>К оплате</b> — столько клиент должен отдать за свои 30 000 000 ₫.<br>Ниже есть «Расчёт для клиента»: тап по нему копирует суммы и курс, удобно отправить в чат.' },
-      { el: tourId('valFrom'), acts: ['modeDirect', 'formFrom', 'valTo', 'formTo', 'sumFrom', 'btnCalc'], text: '<b>Теперь крипта.</b><br>Вернись в «Прямой», выбери USDT → VND нал, сумма 500, и нажми «Посчитать».', cond: function () { return tourCalced('direct', 'sumTo', 'USDT'); } },
+      { el: tourId('modeDirect'), text: '<b>Теперь крипта.</b><br>Вернись в режим «Прямой».', cond: function () { return W.mode === 'direct'; } },
+      { el: tourId('cityBtns'), skip: tourCitySet, text: '<b>Снова город.</b><br>Город после смены режима сбросился — нажми «Дананг».', cond: tourCitySet },
+      { el: tourId('valFrom'), acts: ['formFrom', 'valTo', 'formTo', 'sumFrom', 'btnCalc'], text: '<b>USDT на донги.</b><br>Выбери USDT → VND нал, впиши 500 и нажми «Посчитать».', cond: function () { return tourCalced('direct', 'sumTo', 'USDT'); } },
       { el: tourId('tgAccount'), inputId: 'tgAccount', text: '<b>ТГ-аккаунт клиента.</b><br>По нему операция связывается с клиентом в CRM. Впиши @test и нажми «Готово» на клавиатуре.', cond: function () { return tourText('tgAccount'); } },
       { el: tourId('source'), text: '<b>Источник.</b><br>Откуда пришёл клиент — нажми на список и выбери любой вариант.', cond: function () { return tEl('source').value !== ''; } },
       { el: tourId('courier'), text: '<b>Кто выдаёт деньги.</b><br>Нажми на список и выбери курьера или самовывоз.', cond: function () { return tEl('courier').value !== ''; } },
@@ -1545,11 +1552,11 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     if (tEl('tourHi')) return;
     var hi = document.createElement('div');
     hi.id = 'tourHi';
-    hi.style.cssText = 'display:none;position:fixed;z-index:99990;pointer-events:none;border:2px solid #4a86e8;border-radius:10px;box-shadow:0 0 0 200vmax rgba(0,0,0,0.55);';
+    hi.style.cssText = 'display:none;position:fixed;z-index:99990;pointer-events:none;border:3px solid #7ccf8a;border-radius:10px;box-shadow:none;transition:left .2s,top .2s,width .2s,height .2s;';
     document.body.appendChild(hi);
     var cd = document.createElement('div');
     cd.id = 'tourCard';
-    cd.style.cssText = 'display:none;position:fixed;z-index:99991;left:12px;right:12px;background:#fff;color:#222;border-radius:12px;padding:12px 14px;box-shadow:0 4px 24px rgba(0,0,0,0.35);font-size:15px;line-height:1.45;';
+    cd.style.cssText = 'display:none;position:fixed;z-index:99991;left:12px;right:12px;background:#fff;color:#222;border:2px solid #9be3a6;border-radius:12px;padding:10px 12px;box-shadow:0 3px 14px rgba(0,0,0,0.18);font-size:14px;line-height:1.4;opacity:0;transform:translateY(8px);transition:opacity .25s ease,transform .25s ease;';
     document.body.appendChild(cd);
   }
   function tourStep_() { return tourS ? tourS.steps[tourS.idx] : null; }
@@ -1576,6 +1583,15 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     var el = st.el ? st.el() : null;
     if (el && el.scrollIntoView) try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
     tourPlace();
+    tourAppear(cd);
+  }
+  function tourAppear(cd) {
+    if (!cd) return;
+    cd.style.opacity = '0';
+    cd.style.transform = 'translateY(8px)';
+    var go = function () { cd.style.opacity = '1'; cd.style.transform = 'none'; };
+    if (window.requestAnimationFrame) window.requestAnimationFrame(function () { window.requestAnimationFrame(go); });
+    else setTimeout(go, 20);
   }
   function tourPlace() {
     var st = tourStep_();
@@ -1584,43 +1600,26 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     var el = st.el ? st.el() : null;
     var r = el && el.getBoundingClientRect ? el.getBoundingClientRect() : null;
     var kb = tourKb(), vv = window.visualViewport;
-    hi.style.boxShadow = kb ? 'none' : '0 0 0 200vmax rgba(0,0,0,0.55)';
-    cd.style.fontSize = kb ? '13px' : '15px';
-    cd.style.padding = kb ? '8px 10px' : '12px 14px';
+    var has = !!(r && (r.width || r.height));
+    hi.style.boxShadow = 'none';
+    if (has) {
+      hi.style.display = 'block';
+      hi.style.left = (r.left - 5) + 'px';
+      hi.style.top = (r.top - 5) + 'px';
+      hi.style.width = (r.width + 4) + 'px';
+      hi.style.height = (r.height + 4) + 'px';
+    } else hi.style.display = 'none';
+    cd.style.fontSize = kb ? '13px' : '14px';
+    cd.style.padding = kb ? '6px 10px' : '10px 12px';
     if (kb && vv) {
-      if (r && (r.width || r.height)) {
-        hi.style.display = 'block';
-        hi.style.border = '2px solid #4a86e8';
-        hi.style.left = (r.left - 6) + 'px';
-        hi.style.top = (r.top - 6) + 'px';
-        hi.style.width = (r.width + 8) + 'px';
-        hi.style.height = (r.height + 8) + 'px';
-      } else hi.style.display = 'none';
       cd.style.bottom = '';
       cd.style.top = (vv.offsetTop + 6) + 'px';
-      cd.style.display = 'block';
-      return;
-    }
-    if (r && (r.width || r.height)) {
-      hi.style.display = 'block';
-      hi.style.border = '2px solid #4a86e8';
-      hi.style.left = (r.left - 6) + 'px';
-      hi.style.top = (r.top - 6) + 'px';
-      hi.style.width = (r.width + 8) + 'px';
-      hi.style.height = (r.height + 8) + 'px';
+    } else if (has && (r.top + r.bottom) / 2 > window.innerHeight / 2) {
       cd.style.bottom = '';
-      if (r.bottom + 190 < window.innerHeight) cd.style.top = (r.bottom + 14) + 'px';
-      else if (r.top > 190) { cd.style.top = ''; cd.style.bottom = (window.innerHeight - r.top + 14) + 'px'; }
-      else cd.style.top = Math.min(r.bottom + 14, window.innerHeight - 180) + 'px';
+      cd.style.top = '10px';
     } else {
-      hi.style.display = 'block';
-      hi.style.border = 'none';
-      hi.style.left = '50%';
-      hi.style.top = '-40px';
-      hi.style.width = '0px';
-      hi.style.height = '0px';
-      cd.style.bottom = '';
-      cd.style.top = '22%';
+      cd.style.top = '';
+      cd.style.bottom = '80px';
     }
     cd.style.display = 'block';
   }
@@ -1630,7 +1629,6 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     var st = tourStep_();
     if (!st) { tourExit(); return; }
     if (tourS.passing) return;
-    if (st.skip && st.skip()) { tourS.idx++; tourShow(); return; }
     if (tourStepOk(st) && Date.now() - (tourS.shownAt || 0) >= TOUR_MIN_MS) { tourPass(st); return; }
     tourPlace();
   }
@@ -1638,7 +1636,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     tourS.passing = true;
     if (st.inputId) try { (W.crmKbHide || function () {})(); } catch (e) {}
     var cd = tEl('tourCard');
-    if (cd) cd.innerHTML = '<div style="text-align:center;color:#2e7d32;font-size:17px;font-weight:bold;padding:6px 0;">✓ Готово</div>';
+    if (cd) cd.innerHTML = '<div style="text-align:center;color:#2e7d32;font-size:16px;font-weight:bold;padding:4px 0;">✓ Готово</div>';
     var me = tourS;
     setTimeout(function () { if (tourS === me) tourNext(); }, TOUR_OK_MS);
   }
@@ -5835,6 +5833,11 @@ function crBreakdown(b, base) {
       ? 'от ' + crNum(start, 0) + ' до ' + crNum(end, 0) + ' ' + b.unit + ' курс - ' + crNum(rate)
       : 'от ' + crNum(start, 0) + ' ' + b.unit + ' курс - ' + crNum(rate));
   }
+  var t = b.terms || {}, from0 = typeof b.from === 'number' ? b.from : 0, extra = [];
+  if (t.cashFrom > 0 && from0 < t.cashFrom) extra.push('от ' + crNum(from0, 0) + ' до ' + crNum(t.cashFrom, 0) + ' ' + b.unit + ' \u2014 только онлайн-обмен');
+  if (t.cashFrom > 0 && t.deliveryFee > 0 && t.freeFrom > t.cashFrom) extra.push('доставка наличных от ' + crNum(t.cashFrom, 0) + ' ' + b.unit + ' \u2014 ' + crNum(t.deliveryFee, 0) + ' \u20ab');
+  if (t.freeFrom > 0) extra.push('от ' + crNum(t.freeFrom, 0) + ' ' + b.unit + ' \u2014 доставка бесплатно');
+  if (extra.length) lines.push('', extra.join('\n'));
   return lines.join('\n');
 }
 
