@@ -1838,6 +1838,10 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     background-size: 250% 100%; animation: wdGlitter 2.8s linear infinite; border: 1px solid #e0b400; border-radius: 10px;
     box-shadow: 0 0 10px rgba(255, 193, 7, .55); padding: 10px 8px; margin: 6px 0; }
   .wd-op.wd-gold + .wd-op { border-top: none; }
+  .wd-day { margin: 14px 0 0; padding: 7px 10px; background: #eef2fb; border-radius: 8px; color: #2a4d8f; font-size: 14px; }
+  .wd-day .link-btn { margin: 0; }
+  .wd-day.wd-day-off { background: #f3f3f3; color: #999; }
+  .wd-op.wd-op-off { opacity: .45; }
   @keyframes wdGlitter { 0% { background-position: 100% 0; } 100% { background-position: -150% 0; } }
   .wd-gold-note { display: inline-block; margin-top: 6px; font-weight: bold; color: #7a5200; background: rgba(255, 255, 255, .7);
     border-radius: 6px; padding: 2px 8px; }
@@ -6021,6 +6025,7 @@ function actorNeed(msgEl) {
 }
 
 var wdOps = [];
+var wdDays = [];
 var wdPendingList = [];
 
 function fmtVnd(x) { return Number(x).toLocaleString('ru-RU', { maximumFractionDigits: 0 }); }
@@ -6078,33 +6083,92 @@ function renderWithdraw(res) {
     var oldSet = {};
   (res.oldNums || []).forEach(function (n) { oldSet[n] = true; });
   var html = '', oldHtml = '';
+  wdDays = [];
+  var byDay = {};
   wdOps.forEach(function (o, i) {
-    var gold = o.usdCash > 0;
-    var row = '<label class="wd-op' + (gold ? ' wd-gold' : '') + '" style="margin:0;color:inherit;font-size:inherit;">'
+    var d = o.day || '';
+    if (!byDay[d]) { byDay[d] = []; wdDays.push(d); }
+    byDay[d].push(i);
+  });
+  wdDays.sort();
+  var rowHtml = function (i) {
+    var o = wdOps[i], gold = o.usdCash > 0;
+    return '<label class="wd-op' + (gold ? ' wd-gold' : '') + '" id="wdRow_' + i + '" style="margin:0;color:inherit;font-size:inherit;">'
       + '<input type="checkbox" id="wdChk_' + i + '" onchange="wdRecalc()">'
       + '<span class="wd-main">' + escHtml(o.give) + ' → ' + escHtml(o.get)
       + '<div class="wd-sub">' + escHtml(o.time) + ', операция ' + escHtml(o.opNum) + (manyCities && o.city ? ' · ' + escHtml(o.city) : '') + '</div>'
       + (gold ? '<span class="wd-gold-note">✨ Запросить у Юли ' + wdUsdtText(o.usdCash) + '</span>' : '') + '</span>'
       + '<span class="wd-net ' + (o.net < 0 ? 'neg' : '') + '">' + (o.net > 0 ? '+' : '') + fmtVnd(o.net) + '</span>'
       + '</label>';
-    if (oldSet[o.opNum]) oldHtml += row; else html += row;
+  };
+  wdDays.forEach(function (d) {
+    var idxs = byDay[d];
+    var dayText = wdOps[idxs[0]].dayText || '';
+    var head = dayText
+      ? '<div class="wd-day" id="wdDay_' + d + '"><b>' + escHtml(dayText) + '</b> · операций: ' + idxs.length
+        + '<br><button type="button" class="link-btn" id="wdDayBtn_' + d + '" onclick="wdSelectDay(' + escHtml(JSON.stringify(d)) + ')">Отметить все за ' + escHtml(dayText) + '</button></div>'
+      : '<button type="button" class="link-btn" id="wdDayBtn_' + d + '" onclick="wdSelectDay(' + escHtml(JSON.stringify(d)) + ')">Отметить все</button>';
+    var rows = idxs.map(rowHtml).join('');
+    var isOld = idxs.every(function (i) { return oldSet[wdOps[i].opNum]; });
+    if (isOld) oldHtml += head + rows; else html += head + rows;
   });
-  if (wdOps.length) html = '<button type="button" class="link-btn" onclick="wdSelectAll()">Отметить все</button>' + html;
+  if (wdDays.length > 1) {
+    html = '<div style="padding:8px 10px;background:#fff3e0;border-radius:8px;color:#8a4b00;font-size:13px;">'
+      + '<b>Вывод — только за один день.</b> Операции за разные дни выводятся отдельно: сначала один день, потом другой.</div>' + html;
+  }
   if (oldHtml) {
     html += '<div style="margin-top:14px;padding:8px 10px;background:#fff3e0;border-radius:8px;color:#8a4b00;font-size:13px;">'
       + '<b>Старше ' + (res.lookback || 14) + ' дней.</b> Эти операции до сих пор не выведены, и их сумма всё это время входит в сверку кассы. '
       + 'Проверьте, не забыты ли они: пока они здесь, расхождение при закрытии не сойдётся.</div>' + oldHtml;
   }
-  document.getElementById('wdList').innerHTML = html || '<div style="color:#888;padding:10px 0;">Невыведенных операций нет</div>';
+  document.getElementById('wdList').innerHTML = (html || '<div style="color:#888;padding:10px 0;">Невыведенных операций нет</div>') + '<div id="wdDayHint"></div>';
   document.getElementById('btnWdCreate').style.display = wdOps.length ? 'block' : 'none';
   document.getElementById('btnWdCreate').style.display = wdOps.length ? 'block' : 'none';
   wdRecalc();
 }
 
-function wdSelectAll() {
-  var all = wdOps.every(function (o, i) { return document.getElementById('wdChk_' + i).checked; });
-  wdOps.forEach(function (o, i) { document.getElementById('wdChk_' + i).checked = !all; });
+function wdDayOf_(i) { return (wdOps[i] && wdOps[i].day) || ''; }
+
+function wdPickedDay() {
+  for (var i = 0; i < wdOps.length; i++) {
+    var c = document.getElementById('wdChk_' + i);
+    if (c && c.checked) return wdDayOf_(i);
+  }
+  return null;
+}
+
+function wdSelectDay(d) {
+  var picked = wdPickedDay();
+  if (picked !== null && picked !== d) return;
+  var mine = [];
+  wdOps.forEach(function (o, i) { if (wdDayOf_(i) === d) mine.push(i); });
+  var all = mine.every(function (i) { var c = document.getElementById('wdChk_' + i); return c && c.checked; });
+  mine.forEach(function (i) { var c = document.getElementById('wdChk_' + i); if (c) c.checked = !all; });
   wdRecalc();
+}
+
+function wdDaySync_() {
+  var d = wdPickedDay();
+  wdOps.forEach(function (o, i) {
+    var c = document.getElementById('wdChk_' + i);
+    if (!c) return;
+    var off = d !== null && wdDayOf_(i) !== d;
+    c.disabled = off;
+    var row = document.getElementById('wdRow_' + i);
+    if (row) { if (off) row.classList.add('wd-op-off'); else row.classList.remove('wd-op-off'); }
+  });
+  wdDays.forEach(function (dd) {
+    var b = document.getElementById('wdDayBtn_' + dd), head = document.getElementById('wdDay_' + dd);
+    var off = d !== null && dd !== d;
+    if (b) b.disabled = off;
+    if (head) { if (off) head.classList.add('wd-day-off'); else head.classList.remove('wd-day-off'); }
+  });
+  var hint = document.getElementById('wdDayHint');
+  if (hint) {
+    hint.innerHTML = (d !== null && wdDays.length > 1)
+      ? '<div style="color:#8a4b00;font-size:13px;margin-top:10px;">Вывод \u2014 только за один день. Снимите отметки, чтобы выбрать другой день.</div>'
+      : '';
+  }
 }
 
 function wdSelectedNums() {
@@ -6114,6 +6178,7 @@ function wdSelectedNums() {
 }
 
 function wdRecalc() {
+  wdDaySync_();
   var total = 0, cnt = 0, usd = 0, usdNums = [];
   wdOps.forEach(function (o, i) {
     var c = document.getElementById('wdChk_' + i);
@@ -6134,6 +6199,13 @@ function wdRecalc() {
 function wdCreate() {
   var nums = wdSelectedNums(), msg = document.getElementById('wdMsg');
   if (!nums.length) { msg.innerHTML = '<div class="error">Отметьте хотя бы одну операцию</div>'; return; }
+  var dset = {};
+  wdOps.forEach(function (o, i) { var c = document.getElementById('wdChk_' + i); if (c && c.checked) dset[wdDayOf_(i)] = (wdOps[i].dayText || wdDayOf_(i)); });
+  var dkeys = Object.keys(dset).sort();
+  if (dkeys.length > 1) {
+    msg.innerHTML = '<div class="error">В одном выводе \u2014 операции только одного дня: ' + escHtml(dkeys.map(function (k) { return dset[k]; }).join(' и ')) + '. Сделайте отдельный вывод за каждый день</div>';
+    return;
+  }
   if (!actorNeed(msg)) return;
   msg.innerHTML = '';
   btnSet('btnWdCreate', 'Фиксирую...', 'busy', true);
