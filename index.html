@@ -4474,7 +4474,7 @@ function r100Go(k) {
   var L = r100Last;
   if (!L || !L.rv[k]) return;
   var v = L.rv[k].sumTo;
-  r100Pin = { fixed: L.rv.fixed, valFrom: L.valFrom, formFrom: L.formFrom, valTo: L.valTo, formTo: L.formTo, sumTo: v };
+  r100Pin = { fixed: L.rv.fixed, valFrom: L.valFrom, formFrom: L.formFrom, valTo: L.valTo, formTo: L.formTo, sumTo: v, origFrom: L.rv.sumFrom, origTo: L.rv.sumTo };
   var city = document.getElementById('opCity').value;
   switchTab('reverse');
   var oc = document.getElementById('opCity');
@@ -4640,11 +4640,14 @@ function runCalc(payload) {
           ? adLine('Вычтена доставка ' + fmtMoney(res.delivery.fee, 'VND') + ' \u20ab: по курсу насчитано ' + fmtMoney(res.delivery.gross, 'VND') + ' \u20ab')
           : adLine('В оплате учтена доставка ' + fmtMoney(res.delivery.fee, 'VND') + ' \u20ab: на руки ' + fmtMoney(res.delivery.net, 'VND') + ' \u20ab');
       }
-      if (ad.ntCut) {
-        dlvLine += adLine('Нячанг: наличные только кратно 100 000 \u20ab \u2014 ' + (mode === 'direct'
-          ? 'выдача округлена вниз на ' + fmtMoney(ad.ntCut, 'VND') + ' \u20ab'
-          : 'считаем на ' + fmtMoney(ad.want, 'VND') + ' \u20ab'));
-        if (mode !== 'direct') document.getElementById('sumTo').value = fmtMoney(ad.want, 'VND');
+      var r100Must = !!(res.r100 && res.r100.must && !edCalc && !res.facts);
+      if (r100Must) {
+        dlvLine += adLine('Нячанг: наличные только кратно 100 000 \u20ab \u2014 выберите \u25bc или \u25b2, клиент доплатит или заплатит меньше');
+      }
+      var pinOrig = payload.fixed && r100Pin && r100Pin.origTo && Math.round(Number(payload.sumTo)) === r100Pin.sumTo ? r100Pin : null;
+      if (pinOrig) {
+        dlvLine += '<div style="text-align:center;color:#666;font-size:14px;margin-top:4px;">Без округления: ' + fmtMoney(pinOrig.origFrom, pinOrig.valFrom) + ' ' + pinOrig.valFrom +
+          ' \u2192 ' + fmtMoney(pinOrig.origTo, 'VND') + ' VND</div>';
       }
       if (ad.capped) {
         dlvLine += adLine('Доставка бесплатна от ' + fmtMoney(ad.capped, payload.valFrom) + ' ' + payload.valFrom + ': клиент отдаёт ровно эту сумму');
@@ -4709,7 +4712,8 @@ function runCalc(payload) {
       resetConfirmBtn();
 
       document.getElementById('extraFields').style.display = 'block';
-      document.getElementById('btnConfirm').style.display = 'block';
+      document.getElementById('btnConfirm').style.display = r100Must ? 'none' : 'block';
+      lastCalc.r100Must = r100Must;
   if (typeof doAddBoxSync==='function') doAddBoxSync();
       if (res.rubOut && res.rubOut.priceRate) {
         document.getElementById('calcResult').innerHTML += '<div style="text-align:center;color:#888;">Рубли в цене клиента: ' + fmtRate(res.rubOut.priceRate) + ' ₽ за USDT (' + (res.rubOut.mode === 'card' ? 'своя карта, Рапира' : (res.rubOut.mode === 'parts' ? 'средний по траншам' : 'курс партнёра')) + ')</div>' +
@@ -8382,6 +8386,10 @@ function resetConfirmBtn() { setConfirmBtn(edCalc ? 'Сохранить прав
 
 function collectExchange() {
   if (!lastCalc) return false;
+  if (lastCalc.r100Must) {
+    document.getElementById('finalResult').innerHTML = '<div class="error">Нячанг: наличные только кратно 100 000 \u20ab. Выберите \u25bc или \u25b2 под расчётом</div>';
+    return false;
+  }
 
   var cityVal = document.getElementById('opCity').value;
   if (!cityVal) {
