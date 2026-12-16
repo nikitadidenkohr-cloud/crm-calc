@@ -1165,6 +1165,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       crmFetch('/promos/save', body, 'POST', function (r) {
         if (r && r.error) { prMsg(r.error, true); return; }
         prMsg('Сохранено: ' + r.promo.code + ' \u00b7 ' + r.promo.name);
+        if (window.promoInvalidate) window.promoInvalidate();
         crmFetch('/promos/list', {}, 'POST', prRender, function () {});
         prForm(null);
       }, function (e) { prMsg('Не сохранилось: ' + String((e && e.message) || e), true); });
@@ -1287,6 +1288,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       if (key === 'feed' && !(opts && opts.keep)) window.crmDeals.load();
       if (key === 'clients' && !(opts && opts.keep)) window.crmClients.load();
       if (key === 'cab') window.crmCab.home();
+      if (key === 'calc') { try { if (window.promoInvalidate) window.promoInvalidate(); if (typeof window.rbSync === 'function') window.rbSync(); } catch (e) {} }
     },
     openDeal: function (id) { window.crmApp.show('feed', { keep: true }); window.crmDeals.open(id); }
   };
@@ -1465,6 +1467,51 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     var L = W.lastCalc;
     return !!L && W.mode === m && !W.edCalc && Number(L[key]) > 0 && (!vf || L.valFrom === vf);
   }
+  function tourInput(id, target) {
+    var el = tEl(id);
+    var v = W.parseNum(el ? el.value : '');
+    if (!isFinite(v) || !(v > 0)) return false;
+    return Math.abs(v - target) < 0.5 || !!(tourS && tourS.blurred);
+  }
+  function tourText(id) {
+    var el = tEl(id);
+    return !!el && String(el.value || '').replace(/\s/g, '') !== '' && !!(tourS && tourS.blurred);
+  }
+  var TOUR_MIN_MS = 1500, TOUR_OK_MS = 600, tourVvOn = false;
+  function tourStepOk(st) {
+    if (!st || st.manual && !st.cond) return false;
+    if (st.cond && !st.cond()) return false;
+    if (!st.manual && !(tourS && tourS.acted)) return false;
+    return true;
+  }
+  function tourKb() {
+    var vv = window.visualViewport;
+    return !!vv && (window.innerHeight - vv.height > 120);
+  }
+  function tourHit(st, target) {
+    if (!st || !target) return false;
+    var list = [];
+    var el = st.el ? st.el() : null;
+    if (el) list.push(el);
+    (st.acts || []).forEach(function (id) { var x = tEl(id); if (x) list.push(x); });
+    for (var i = 0; i < list.length; i++) if (list[i] === target || (list[i].contains && list[i].contains(target))) return true;
+    return false;
+  }
+  function tourAct(e) {
+    if (!tourS || tourS.passing) return;
+    var st = tourStep_();
+    if (!st || st.manual) return;
+    if (tourHit(st, e.target)) tourS.acted = true;
+  }
+  function tourBlur(e) {
+    if (!tourS) return;
+    var st = tourStep_();
+    if (st && st.inputId && e.target && e.target.id === st.inputId) tourS.blurred = true;
+  }
+  if (typeof document.addEventListener === 'function') {
+    ['click', 'change', 'input'].forEach(function (ev) { document.addEventListener(ev, tourAct, true); });
+    document.addEventListener('focusout', tourBlur, true);
+  }
   function tourCopied(id) {
     var el = tEl(id);
     return !!el && /Скопировано/.test(el.textContent || '');
@@ -1474,22 +1521,22 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       { manual: true, text: '<b>Обучение: калькулятор, глава 1.</b><br>Пройдём путь обмена от расчёта до переноса в реестр на учебном примере. Всё понарошку: в реестр ничего не запишется. Выйти можно в любой момент крестиком.' },
       { manual: true, text: '<b>Совет: держи CRM под рукой.</b><br>Не закрывай её крестиком — просто смахни окно вниз. CRM свернётся и будет висеть внизу Telegram, пока ты ходишь по чатам.' },
       { manual: true, cond: function () { return tourSwipeDone; }, text: '<b>Попробуй сам.</b><br>Смахни CRM вниз, открой любой чат и подними CRM обратно. Я замечу и продолжу. Если не хочется — жми «Дальше».' },
-      { manual: true, text: '<b>Пароль каждый раз не нужен.</b><br>Даже после долгой паузы CRM перезайдёт сама. Пароль спрашивается один раз — при первом входе на новом устройстве. Все расчёты можно делать, не выходя из переписки с клиентом.' },
-      { el: tourId('cityBtns'), text: '<b>Город обмена.</b><br>От города зависят курсы для клиентов. Нажми «Дананг».', cond: function () { return tEl('opCity').value !== ''; } },
-      { el: tourId('valFrom'), text: '<b>Что отдаёт клиент.</b><br>Клиент платит рублями с карты: выбери RUB и безнал.', cond: function () { return tourPair('RUB', 'безнал', tEl('valTo').value, tEl('formTo').value) && W.mode === 'direct'; } },
-      { el: tourId('valTo'), text: '<b>Что получает клиент.</b><br>Выдаём наличные донги: выбери VND и нал.', cond: function () { return tourPair('RUB', 'безнал', 'VND', 'нал'); } },
-      { el: tourId('sumFrom'), text: '<b>Сумма клиента.</b><br>Введи 15 000 — столько рублей отдаёт клиент.', cond: function () { return tourNum('sumFrom', 1); } },
+      { manual: true, text: '<b>Вход без пароля.</b><br>CRM узнаёт тебя по Telegram: открыл из Telegram — ты уже внутри, даже после долгой паузы. Все расчёты можно делать, не выходя из переписки с клиентом.' },
+      { el: tourId('cityBtns'), text: '<b>Город обмена.</b><br>От города зависят курсы для клиентов. Нажми «Дананг». Если город уже выбран — нажми на него и выбери «Дананг» снова.', cond: function () { return tEl('opCity').value === 'Дананг'; } },
+      { el: tourId('valFrom'), acts: ['formFrom'], text: '<b>Что отдаёт клиент.</b><br>Клиент платит рублями с карты: выбери RUB и безнал. Уже стоит — всё равно нажми на список и выбери.', cond: function () { return tourPair('RUB', 'безнал', tEl('valTo').value, tEl('formTo').value) && W.mode === 'direct'; } },
+      { el: tourId('valTo'), acts: ['formTo'], text: '<b>Что получает клиент.</b><br>Выдаём наличные донги: выбери VND и нал. Уже стоит — всё равно нажми на список и выбери.', cond: function () { return tourPair('RUB', 'безнал', 'VND', 'нал'); } },
+      { el: tourId('sumFrom'), inputId: 'sumFrom', text: '<b>Сумма клиента.</b><br>Введи 15 000 — столько рублей отдаёт клиент.', cond: function () { return tourInput('sumFrom', 15000); } },
       { el: tourId('btnCalc'), text: '<b>Нажми «Посчитать».</b><br>Калькулятор сам возьмёт курс по лесенке для этой суммы.', cond: function () { return tourCalced('direct', 'sumTo', 'RUB'); } },
       { el: tourId('calcResult'), manual: true, text: '<b>К выдаче</b> — столько донгов отдаём клиенту.<br>Если сумма обмена меньше 20 000 ₽ (или 500 USDT/USD/EUR), из выдачи уже вычтена доставка 100 000 ₫ — вручную ничего вычитать не нужно.' },
       { el: tourQ('button[onclick="r100CopyTap_()"]'), skip: function () { return !W.r100Last; }, text: '<b>Округление.</b><br>Наличные выдаём суммами, кратными 100 000 ₫. Кнопка «Округление» копирует готовое сообщение клиенту с двумя вариантами — нажми её и глянь, что скопировалось. Кнопки ▼/▲ рядом сразу применяют вариант по тому же курсу.', cond: function () { return tourCopied('r100Copied'); } },
       { el: tourId('modeReverse'), text: '<b>Обратный расчёт.</b><br>Клиент говорит: «хочу получить 30 000 000 ₫». Включи режим «Обратный».', cond: function () { return W.mode === 'reverse'; } },
-      { el: tourId('sumTo'), text: '<b>Сумма к получению.</b><br>Впиши 30 000 000 — столько клиент хочет получить на руки.', cond: function () { return W.mode === 'reverse' && tourNum('sumTo', 25000000); } },
+      { el: tourId('sumTo'), inputId: 'sumTo', text: '<b>Сумма к получению.</b><br>Впиши 30 000 000 — столько клиент хочет получить на руки.', cond: function () { return W.mode === 'reverse' && tourInput('sumTo', 30000000); } },
       { el: tourId('btnCalc'), text: '<b>Нажми «Посчитать».</b>', cond: function () { return tourCalced('reverse', 'sumFrom') && tourNum('sumTo', 25000000); } },
       { el: tourId('calcResult'), manual: true, text: '<b>К оплате</b> — столько клиент должен отдать за свои 30 000 000 ₫.<br>Ниже есть «Расчёт для клиента»: тап по нему копирует суммы и курс, удобно отправить в чат.' },
-      { el: tourId('valFrom'), text: '<b>Теперь крипта.</b><br>Вернись в «Прямой», выбери USDT → VND нал, сумма 500, и нажми «Посчитать».', cond: function () { return tourCalced('direct', 'sumTo', 'USDT'); } },
-      { el: tourId('tgAccount'), text: '<b>ТГ-аккаунт клиента.</b><br>По нему операция связывается с клиентом в CRM. Впиши @test.', cond: function () { return (tEl('tgAccount').value || '').replace(/\s/g, '') !== ''; } },
-      { el: tourId('source'), text: '<b>Источник.</b><br>Откуда пришёл клиент — выбери любой вариант.', cond: function () { return tEl('source').value !== ''; } },
-      { el: tourId('courier'), text: '<b>Кто выдаёт деньги.</b><br>Выбери курьера или самовывоз.', cond: function () { return tEl('courier').value !== ''; } },
+      { el: tourId('valFrom'), acts: ['modeDirect', 'formFrom', 'valTo', 'formTo', 'sumFrom', 'btnCalc'], text: '<b>Теперь крипта.</b><br>Вернись в «Прямой», выбери USDT → VND нал, сумма 500, и нажми «Посчитать».', cond: function () { return tourCalced('direct', 'sumTo', 'USDT'); } },
+      { el: tourId('tgAccount'), inputId: 'tgAccount', text: '<b>ТГ-аккаунт клиента.</b><br>По нему операция связывается с клиентом в CRM. Впиши @test и нажми «Готово» на клавиатуре.', cond: function () { return tourText('tgAccount'); } },
+      { el: tourId('source'), text: '<b>Источник.</b><br>Откуда пришёл клиент — нажми на список и выбери любой вариант.', cond: function () { return tEl('source').value !== ''; } },
+      { el: tourId('courier'), text: '<b>Кто выдаёт деньги.</b><br>Нажми на список и выбери курьера или самовывоз.', cond: function () { return tEl('courier').value !== ''; } },
       { el: tourId('btnConfirm'), text: '<b>Перенос в реестр.</b><br>В работе эта кнопка записывает операцию в реестр. Сейчас учебный режим — жми смело, ничего не запишется.', cond: function () { return !!(tourS && tourS.sim); } },
       { manual: true, done: true, label: 'Готово', text: '<b>Глава 1 пройдена ✓</b><br>Ты умеешь: прямой и обратный расчёт, округление выдачи, доставка, данные клиента и перенос. Отметка о прохождении сохранена — она видна владельцу. Главу можно проходить заново из Кабинета.' }
     ];
@@ -1517,6 +1564,10 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       '<div>' + st.text + '</div>' +
       (st.manual ? '<button type="button" class="btn-calc" style="margin-top:10px;" onclick="tour.next()">' + (st.label || 'Дальше') + '</button>'
         : '<div style="margin-top:8px;text-align:right;"><button type="button" style="width:auto;margin:0;padding:4px 8px;background:none;color:#999;font-size:13px;text-decoration:underline;" onclick="tour.next()">Пропустить шаг</button></div>');
+    tourS.shownAt = Date.now();
+    tourS.acted = false;
+    tourS.blurred = false;
+    tourS.passing = false;
     if (st.onEnter) try { st.onEnter(); } catch (e) {}
     if (st.done && !tourS.doneSent) {
       tourS.doneSent = true;
@@ -1532,6 +1583,24 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     var hi = tEl('tourHi'), cd = tEl('tourCard');
     var el = st.el ? st.el() : null;
     var r = el && el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+    var kb = tourKb(), vv = window.visualViewport;
+    hi.style.boxShadow = kb ? 'none' : '0 0 0 200vmax rgba(0,0,0,0.55)';
+    cd.style.fontSize = kb ? '13px' : '15px';
+    cd.style.padding = kb ? '8px 10px' : '12px 14px';
+    if (kb && vv) {
+      if (r && (r.width || r.height)) {
+        hi.style.display = 'block';
+        hi.style.border = '2px solid #4a86e8';
+        hi.style.left = (r.left - 6) + 'px';
+        hi.style.top = (r.top - 6) + 'px';
+        hi.style.width = (r.width + 8) + 'px';
+        hi.style.height = (r.height + 8) + 'px';
+      } else hi.style.display = 'none';
+      cd.style.bottom = '';
+      cd.style.top = (vv.offsetTop + 6) + 'px';
+      cd.style.display = 'block';
+      return;
+    }
     if (r && (r.width || r.height)) {
       hi.style.display = 'block';
       hi.style.border = '2px solid #4a86e8';
@@ -1560,9 +1629,18 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     if (crmCurTab && crmCurTab !== 'calc' && tourS.idx > 3) { tourExit(); return; }
     var st = tourStep_();
     if (!st) { tourExit(); return; }
+    if (tourS.passing) return;
     if (st.skip && st.skip()) { tourS.idx++; tourShow(); return; }
-    if (st.cond && st.cond()) { tourNext(); return; }
+    if (tourStepOk(st) && Date.now() - (tourS.shownAt || 0) >= TOUR_MIN_MS) { tourPass(st); return; }
     tourPlace();
+  }
+  function tourPass(st) {
+    tourS.passing = true;
+    if (st.inputId) try { (W.crmKbHide || function () {})(); } catch (e) {}
+    var cd = tEl('tourCard');
+    if (cd) cd.innerHTML = '<div style="text-align:center;color:#2e7d32;font-size:17px;font-weight:bold;padding:6px 0;">✓ Готово</div>';
+    var me = tourS;
+    setTimeout(function () { if (tourS === me) tourNext(); }, TOUR_OK_MS);
   }
   function tourNext() {
     if (!tourS) return;
@@ -1597,6 +1675,11 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       tourSwipeHid = false;
       tourSwipeDone = false;
       tourS = { ch: ch, idx: 0, steps: tourSteps1(), sim: false, doneSent: false, timer: setInterval(tourTick, 400) };
+      if (window.visualViewport && !tourVvOn) {
+        tourVvOn = true;
+        window.visualViewport.addEventListener('resize', function () { if (tourS) tourPlace(); });
+        window.visualViewport.addEventListener('scroll', function () { if (tourS) tourPlace(); });
+      }
       tourShow();
     },
     next: function () { tourNext(); },
@@ -1923,7 +2006,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
 <div class="card" id="rateBonusBox" style="display:none;">
   <h3>Акция</h3>
   <select id="promoSel" onchange="rbPick()"><option value="">Без акции</option></select>
-  <div class="help"><b>Когда выбирать.</b> Только если клиенту положена акция: новый клиент, привёл друга, бонус за отзыв. Пункты к курсу прибавляются к курсу ступени (рубли +1 ₫, USDT и USD +50 ₫ за пункт), сумма в донгах прибавляется к выдаче. На обмен — одна акция. Отметка об акции сама попадает в комментарий операции.</div>
+  <div class="help"><b>Когда выбирать.</b> Только если клиенту положена акция: новый клиент, привёл друга, бонус за отзыв. Пункты к курсу прибавляются к курсу ступени (рубли +1 ₫, USDT и USD +50 ₫ за пункт), сумма в донгах прибавляется к выдаче. На обмен — одна акция. Отметка об акции сама попадает в комментарий операции. В списке только акции выбранного города и «для всех городов»: акции другого города здесь не показываются.</div>
 </div>
 <button class="btn-calc" id="btnCalc" onclick="doCalc()">Посчитать</button>
 
@@ -4283,7 +4366,8 @@ function bdRubApplyToForm() {
   }
 }
 
-var rateBonus = 0, cliCopyTxt = '', promoCity = null, promoList = [];
+var rateBonus = 0, cliCopyTxt = '', promoCity = null, promoList = [], promoAt = 0;
+window.promoInvalidate = function () { promoCity = null; promoAt = 0; };
 var CLI_SYM = { RUB: '\u20bd', VND: '\u20ab', USD: '$', EUR: '\u20ac', USDT: 'USDT' };
 
 function promoLabel_(p) {
@@ -4311,8 +4395,9 @@ function rbSync() {
   var cityEl = document.getElementById('opCity');
   var city = cityEl ? cityEl.value : '';
   var can = !!window.crmPromosLoad && !mcIsMulti() && !bdActive() && vt && vt.value === 'VND';
-  if (can && city !== promoCity) {
+  if (can && (city !== promoCity || Date.now() - promoAt > 60000)) {
     promoCity = city;
+    promoAt = Date.now();
     window.crmPromosLoad(city, function (list) {
       if (promoCity !== city) return;
       promoList = list || [];
