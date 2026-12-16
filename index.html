@@ -4393,7 +4393,7 @@ function rbSync() {
   var cityEl = document.getElementById('opCity');
   var city = cityEl ? cityEl.value : '';
   var can = !!window.crmPromosLoad && !mcIsMulti() && !bdActive() && vt && vt.value === 'VND';
-  if (can && (city !== promoCity || Date.now() - promoAt > 60000)) {
+  if (can && city && (city !== promoCity || Date.now() - promoAt > 60000)) {
     promoCity = city;
     promoAt = Date.now();
     window.crmPromosLoad(city, function (list) {
@@ -4898,6 +4898,7 @@ function cityEcho() {
   var v = document.getElementById('opCity').value;
   cityBtnsRender_();
   selfLockCourier_();
+  if (typeof rbSync === 'function') rbSync();
   var gate = document.getElementById('calcGate');
   var hint = document.getElementById('cityGateHint');
   if (gate) gate.style.display = v ? 'block' : 'none';
