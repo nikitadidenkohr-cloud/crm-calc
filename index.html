@@ -1612,7 +1612,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   .tab { text-align: center; padding: 12px 4px; background: #ddd; cursor: pointer; font-weight: bold; border-bottom: 1px solid #f5f5f5; }
   .tab.active { background: #4a86e8; color: white; }
   #edCalcReasonBox { display: none; }
-  body.ed-calc #calcModeSwitch, body.ed-calc #srcMemo, body.ed-calc #doAddBox, body.ed-calc #doCard, body.ed-calc #opNumBox, body.ed-calc #opDateCard, body.ed-calc #rateBonusBox, body.ed-calc #cityGateHint { display: none !important; }
+  body.ed-calc #doAddBox, body.ed-calc #doCard, body.ed-calc #opNumBox, body.ed-calc #opDateCard, body.ed-calc #cityGateHint { display: none !important; }
   body.ed-calc #edCalcBanner, body.ed-calc #edCalcReasonBox { display: block !important; }
   .ed-op { border: 1px solid #d9dde3; border-left: 4px solid #6a8cc7; border-radius: 8px; background: #fafbfd; padding: 10px 12px; margin: 10px 0; cursor: pointer; }
   .ed-op:active { background: #eef3fb; }
@@ -2871,7 +2871,7 @@ function opDateMount() {
   opDateChanged(dayKeyLocal(new Date()));
 }
 
-function bdActive() { return edCalc ? true : opDateValue() !== ''; }
+function bdActive() { return edCalc ? mcIsMulti() : opDateValue() !== ''; }
 
 function bdSyncLabels() {
   var lt = document.getElementById('labelSumTo');
@@ -3297,7 +3297,7 @@ function navSync(m) {
 }
 
 function switchTab(m) {
-  if (edCalc) edCalcExit_();
+  if (edCalc && m !== 'direct' && m !== 'reverse') edCalcExit_();
   var ids = { direct: 'modeDirect', reverse: 'modeReverse', rates: 'tabRates', withdraw: 'tabWithdraw', edit: 'tabEdit', cash: 'tabCash', raif: 'tabRaif', review: 'tabReview', zp: 'tabZp' };
   var allowedOther = role === 'senior' ? ['edit', 'cash2', 'cash', 'rates', 'review', 'done'] : (role === 'owner' ? ['cash2', 'withdraw', 'edit', 'review', 'raif', 'tailsrun', 'adj', 'rbonus', 'feem', 'cmov', 'reopen', 'resolve', 'rates', 'zp', 'done'] : ['rates', 'cash2', 'done', 'review']);
   if (m !== 'direct' && m !== 'reverse' && allowedOther.indexOf(m) === -1) m = 'direct';
@@ -3337,6 +3337,7 @@ function switchTab(m) {
   selfReset_();
   document.getElementById('btnConfirm').style.display = 'none';
   document.getElementById('finalResult').innerHTML = '';
+  if (edCalc) { edCalc.dirty = true; cityEcho(); return; }
   var oc = document.getElementById('opCity');
   if (oc) oc.value = '';
   cityEcho();
@@ -4309,7 +4310,7 @@ function rbSync() {
   var vt = document.getElementById('valTo');
   var cityEl = document.getElementById('opCity');
   var city = cityEl ? cityEl.value : '';
-  var can = !!window.crmPromosLoad && !edCalc && !mcIsMulti() && !bdActive() && vt && vt.value === 'VND';
+  var can = !!window.crmPromosLoad && !mcIsMulti() && !bdActive() && vt && vt.value === 'VND';
   if (can && city !== promoCity) {
     promoCity = city;
     window.crmPromosLoad(city, function (list) {
@@ -4368,7 +4369,7 @@ function r100Text_(rv, from) {
 
 function r100Html_(res) {
   r100Last = null;
-  if (edCalc || bdActive() || (lastCalc && lastCalc.pairs)) return '';
+  if (bdActive() || (lastCalc && lastCalc.pairs)) return '';
   if (!lastCalc || lastCalc.valTo !== 'VND' || lastCalc.formTo !== 'нал') return '';
   var rv = res.r100;
   if (!rv || !(rv.down || rv.up)) return '';
@@ -4403,13 +4404,13 @@ function r100Go(k) {
 function r100PinApply_(payload) {
   var P = r100Pin;
   if (!P) return;
-  var same = !edCalc && !payload.facts && payload.mode === 'reverse' && payload.valFrom === P.valFrom && (payload.formFrom || '') === P.formFrom &&
+  var same = !payload.facts && payload.mode === 'reverse' && payload.valFrom === P.valFrom && (payload.formFrom || '') === P.formFrom &&
     payload.valTo === P.valTo && (payload.formTo || '') === P.formTo && Math.round(Number(payload.sumTo)) === P.sumTo;
   if (same) payload.fixed = P.fixed; else r100Pin = null;
 }
 
 function cliCopyHtml_(res) {
-  if (edCalc || (lastCalc && lastCalc.pairs) || res.facts) return '';
+  if ((lastCalc && lastCalc.pairs) || res.facts) return '';
   var sf = Number(lastCalc.sumFrom), st = Number(lastCalc.sumTo);
   if (!(sf > 0) || !(st > 0)) return '';
   var sym = function (c) { return CLI_SYM[c] || c; };
@@ -4499,7 +4500,12 @@ function doCalc() {
 function runCalc(payload) {
   var cityEl = document.getElementById('opCity');
   if (payload.city === undefined) payload.city = cityEl ? cityEl.value : '';
-  if (!payload.facts && !edCalc && rateBonus > 0) payload.promoId = rateBonus;
+  if (!payload.facts && rateBonus > 0) payload.promoId = rateBonus;
+  if (edCalc && !payload.facts) {
+    payload.editDay = edCalc.dateSel || edCalc.key;
+    payload.editAmount = edCalc.orig && edCalc.orig[0] ? edCalc.orig[0].sf : '';
+    payload.editOwn = edCalc.own || {};
+  }
   document.getElementById('calcResult').innerHTML = '';
   btnSet('btnCalc', 'Считаю...', 'busy', true);
 
@@ -6364,7 +6370,9 @@ function edCalcStart_(res) {
   savedExchanges = [];
   doRenderList();
   resetAfterConfirm(true);
-  edCalc = { base: res.base, key: res.key, today: res.today, revision: res.revision || '', stamps: {}, orig: [], dateSel: res.key, rub: null, wr: null, dirty: false };
+  edCalc = { base: res.base, key: res.key, today: res.today, revision: res.revision || '', stamps: {}, orig: [], dateSel: res.key, rub: null, wr: null, dirty: false,
+    own: rows.length === 1 ? { rate: rows[0].op_rate === null || rows[0].op_rate === undefined ? '' : rows[0].op_rate, percent: rows[0].percent === null || rows[0].percent === undefined ? '' : rows[0].percent } : {},
+    given: null };
   rows.forEach(function (r) { edCalc.stamps[r.id] = r.updated_at; });
   edPartnerPrefill_(rows);
   var pay = parts.filter(function (x) { return x.kind === 'платёж'; });
@@ -6413,6 +6421,11 @@ function edCalcStart_(res) {
   document.getElementById('tgAccount').value = rows[0].tg_account || '';
   edSetSel_('source', rows[0].source || '');
   document.getElementById('comment').value = edCalcComment_(rows[0].comment);
+  if (pairs.length === 1) {
+    var gv = 0;
+    rows.forEach(function (r) { gv += edNum_(r.fact_sum) || edNum_(r.calc_sum); });
+    edCalc.given = { gave: gv, got: pairs[0].sf, reason: String(rows[0].mismatch_reason || '').trim(), done: false };
+  }
   document.getElementById('opNumManual').value = res.base;
   var total = 0, crypto = 0, usdt = 0, usdtOk = true;
   rows.forEach(function (r) {
@@ -6490,9 +6503,30 @@ function edCalcKeepRub_() {
   edCalcBd_();
 }
 
+function edCalcGiven_() {
+  if (!edCalc || !edCalc.given || edCalc.given.done || !lastCalc || lastCalc.facts || lastCalc.pairs) return;
+  var card = document.getElementById('givenCard');
+  if (!card || card.style.display === 'none') return;
+  edCalc.given.done = true;
+  var g = edCalc.given, v = givenIsGot ? g.got : g.gave;
+  if (!(v > 0)) return;
+  document.getElementById('givenAmount').value = fmtMoney(v, givenCur);
+  givenHint();
+  if (g.reason) {
+    var sel = document.getElementById('givenReason');
+    if (sel) {
+      var has = false;
+      for (var i = 0; i < sel.options.length; i++) if (sel.options[i].value === g.reason) has = true;
+      if (!has) sel.add(new Option(g.reason, g.reason));
+      sel.value = g.reason;
+    }
+  }
+}
+
 function edCalcAfter_() {
   if (!edCalc) return;
   edCalc.dirty = false;
+  edCalcGiven_();
   var card = document.getElementById('rubCard'), r = edCalc.rub;
   if (card && card.style.display !== 'none') {
     var total = rubOpSum_();
@@ -6537,6 +6571,7 @@ function edCalcSave_() {
   if (!collectExchange()) return;
   if (!actorNeed(out)) return;
   var ex = doSnapshotCurrent(), ed = edCalc;
+  ex.liveEdit = !lastCalc.facts && !lastCalc.pairs;
   out.innerHTML = '';
   setConfirmBtn('Сохраняю правку...', 'busy', true);
   gsRun()
