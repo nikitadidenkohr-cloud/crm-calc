@@ -102,6 +102,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     sourceOptionsFromClient: k('/refs/source-options', []),
     courierOptionsFromClient: k('/refs/courier-options', []),
     mismatchOptionsFromClient: k('/refs/mismatch-options', []),
+    dropdownsFromClient: k('/refs/dropdowns', []),
     tailsOwnerInitFromClient: k('/tails/owner/init', [null]),
     tailsOwnerDaysFromClient: k('/tails/owner/days', [null, 'from', 'to']),
     tailsOwnerApplyFromClient: k('/tails/owner/apply', [null, 'key', 'force']),
@@ -1911,6 +1912,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     <option value="Нячанг">Нячанг</option>
   </select>
   <div id="cityBtns" style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;"></div>
+  <div id="ddWarn" class="stale-warn" style="display:none;margin-top:8px;"></div>
   <div class="help"><b>Зачем это поле.</b> Касса, выводы донгов и номер операции привязаны к городу. Если выбрать не тот город, вечером не сойдётся закрытие кассы. Поле не заполняется само и не запоминает прошлый выбор — выбирайте на каждой операции.</div>
   <div id="cityGateHint" style="color:#c00;font-weight:700;font-size:15px;margin-top:10px;">Пока город не выбран, калькулятор закрыт</div>
 </div>
@@ -2862,6 +2864,7 @@ var ownerPin = '';
 function appPin() { return seniorPin || ownerPin || ratesPin || ''; }
 function applyRole(r, pin) {
   role = r;
+  if (typeof ddWarnSync_ === 'function') ddWarnSync_();
   document.getElementById('lockScreen').style.display = 'none';
   document.getElementById('appContent').style.display = 'block';
   var bar = document.getElementById('tabsBar');
@@ -3128,7 +3131,7 @@ function bdToWithdraw() {
 }
 
 var GS_TRIES = 3, GS_PAUSE_MS = [1500, 4000];
-var GS_RETRY_SAFE = {backParentsFromClient: 1, loginFromClient: 1, calcMultiFromClient: 1, calculateFromClient: 1, mismatchOptionsFromClient: 1, ratesFromClient: 1, clientRatesFromClient: 1, resolveStateFromClient: 1, balancesGetFromClient: 1, adjKindsFromClient: 1, adjOperationFromClient: 1, adjPenaltyPreviewFromClient: 1, reviewCheckFromClient: 1, raifListsFromClient: 1, sourceOptionsFromClient: 1, courierOptionsFromClient: 1, sourcesViewFromClient: 1, withdrawFromClient: 1, appUrlFromClient: 1, wdEditListFromClient: 1, editListFromClient: 1, editGetFromClient: 1, closeDayStatusFromClient: 1, closeStatusFromClient: 1, closeCryptoCheckFromClient: 1, closeInitAllFromClient: 1, closeInitFromClient: 1, raifTabDataFromClient: 1, tailsOwnerInitFromClient: 1, tailsOwnerDaysFromClient: 1, cryptoMovesDay: 1};
+var GS_RETRY_SAFE = {dropdownsFromClient: 1, backParentsFromClient: 1, loginFromClient: 1, calcMultiFromClient: 1, calculateFromClient: 1, mismatchOptionsFromClient: 1, ratesFromClient: 1, clientRatesFromClient: 1, resolveStateFromClient: 1, balancesGetFromClient: 1, adjKindsFromClient: 1, adjOperationFromClient: 1, adjPenaltyPreviewFromClient: 1, reviewCheckFromClient: 1, raifListsFromClient: 1, sourceOptionsFromClient: 1, courierOptionsFromClient: 1, sourcesViewFromClient: 1, withdrawFromClient: 1, appUrlFromClient: 1, wdEditListFromClient: 1, editListFromClient: 1, editGetFromClient: 1, closeDayStatusFromClient: 1, closeStatusFromClient: 1, closeCryptoCheckFromClient: 1, closeInitAllFromClient: 1, closeInitFromClient: 1, raifTabDataFromClient: 1, tailsOwnerInitFromClient: 1, tailsOwnerDaysFromClient: 1, cryptoMovesDay: 1};
 function gsNetErr_(err) {
   var m = String((err && err.message) || err || '');
   return !m || /NetworkError|HTTP 0|Ошибка подключения|Connection failure/i.test(m);
@@ -4988,6 +4991,117 @@ function loadMismatchOptions() {
     })
     .mismatchOptionsFromClient();
 }
+var ddLists = {};
+var DD_BASE = {
+  cur: ['RUB', 'USD', 'EUR', 'USDT', 'VND'],
+  form: ['нал', 'безнал'],
+  operator: ['Сами', 'Оператор 1', 'Оператор 1 + мы', 'Оператор 2', 'Оператор 2 + мы', 'Оператор 1 + Оператор 2'],
+  settle: ['VND нал', 'USDT'],
+  dongs: { 'Партнер из своих': 'partner', 'Наши донги': 'ours' }
+};
+
+function ddHas_(list, v) {
+  var k = String(v || '').trim().toLowerCase();
+  for (var i = 0; i < list.length; i++) if (String(list[i]).trim().toLowerCase() === k) return true;
+  return false;
+}
+
+function ddExtra_(list, base) {
+  return (list || []).filter(function (v) { return !ddHas_(base, v); });
+}
+
+function ddMissing_(list, base) {
+  if (!list || !list.length) return [];
+  return base.filter(function (v) { return !ddHas_(list, v); });
+}
+
+function ddAppend_(sel, values) {
+  if (!sel) return;
+  values.forEach(function (v) {
+    for (var i = 0; i < sel.options.length; i++) if (sel.options[i].value === v) return;
+    var o = document.createElement('option'); o.value = v; o.textContent = v; sel.appendChild(o);
+  });
+}
+
+function ddRebuild_(sel, first, values) {
+  if (!sel) return;
+  var prev = sel.value;
+  sel.innerHTML = '';
+  if (first) { var o0 = document.createElement('option'); o0.value = ''; o0.textContent = first; sel.appendChild(o0); }
+  ddAppend_(sel, values);
+  if (prev) { ddAppend_(sel, [prev]); sel.value = prev; }
+}
+
+function ddApply_(dd) {
+  var L = (dd && dd.lists) || {};
+  ddLists = L;
+  ['From', 'To'].forEach(function (sd) {
+    var vl = L['val' + sd], fl = L['form' + sd];
+    if (vl) ddAppend_(document.getElementById('val' + sd), ddExtra_(vl, DD_BASE.cur));
+    if (fl) ddAppend_(document.getElementById('form' + sd), ddExtra_(fl, DD_BASE.form));
+  });
+  if (L.operator) ddRebuild_(document.getElementById('operatorName'), '— не выбрано —', L.operator.concat(ddMissing_(L.operator, DD_BASE.operator)));
+  var nh = document.getElementById('nhMode');
+  if (L.whoseDongs && nh) {
+    var have = {};
+    for (var i = 0; i < nh.options.length; i++) have[nh.options[i].textContent] = 1;
+    L.whoseDongs.forEach(function (t) {
+      if (DD_BASE.dongs[t]) return;
+      var v = 'x:' + t;
+      for (var j = 0; j < nh.options.length; j++) if (nh.options[j].value === v) return;
+      var o = document.createElement('option'); o.value = v; o.textContent = t; nh.appendChild(o);
+    });
+  }
+  var warn = [];
+  var miss = function (name, list, base) { var m = ddMissing_(list, base); if (m.length) warn.push('«' + name + '»: в таблице нет ' + m.map(function (x) { return '«' + x + '»'; }).join(', ')); };
+  if (L.valFrom) miss('Валюта получена', L.valFrom, DD_BASE.cur);
+  if (L.valTo) miss('Валюта отдана', L.valTo, DD_BASE.cur);
+  if (L.formFrom) miss('Форма получена', L.formFrom, DD_BASE.form);
+  if (L.formTo) miss('Форма отдана', L.formTo, DD_BASE.form);
+  if (L.operator) miss('Оператор', L.operator, DD_BASE.operator);
+  if (L.settle) miss('Расчет с партнером', L.settle, DD_BASE.settle);
+  if (L.whoseDongs) miss('Чьи донги', L.whoseDongs, Object.keys(DD_BASE.dongs));
+  var box = document.getElementById('ddWarn');
+  if (box) {
+    box.innerHTML = warn.length
+      ? '<b>В выпадающих списках реестра пропали значения, на которых держится расчёт.</b> В CRM они оставлены, считаются по-старому. Верните их в таблицу или напишите, что делать:<br>' + warn.map(escHtml).join('<br>')
+      : '';
+    box.setAttribute('data-has', warn.length ? '1' : '');
+    ddWarnSync_();
+  }
+}
+
+function ddWarnSync_() {
+  var box = document.getElementById('ddWarn');
+  if (!box) return;
+  var own = typeof cl2IsOwner === 'function' && cl2IsOwner();
+  box.style.display = own && box.getAttribute('data-has') ? 'block' : 'none';
+}
+
+function ddSettleExtra_() {
+  return ddLists.settle ? ddExtra_(ddLists.settle, DD_BASE.settle) : [];
+}
+
+function ddPickError_(calc) {
+  if (!calc) return '';
+  var nhBox = document.getElementById('nhModeBox'), nh = document.getElementById('nhMode');
+  if (nhBox && nhBox.style.display !== 'none' && nh && /^x:/.test(nh.value)) {
+    return 'Для «Чьи донги: ' + nh.value.slice(2) + '» в CRM нет правил. Выберите «Наши донги» или «Партнер из своих»';
+  }
+  if (calc.viaPartner && calc.settleCur && !ddHas_(DD_BASE.settle, calc.settleCur)) {
+    return 'Расчёт с партнёром «' + calc.settleCur + '» в CRM пока не считается. Выберите «VND нал» или «USDT»';
+  }
+  return '';
+}
+
+function loadDropdowns() {
+  if (!(window.google && google.script && google.script.run)) return;
+  gsRun()
+    .withSuccessHandler(function (res) { if (res && !res.error) ddApply_(res); })
+    .withFailureHandler(function () {})
+    .dropdownsFromClient();
+}
+
 function mountMismatchOptions(items, errText) {
   var sel = document.getElementById('givenReason');
   if (!sel) return;
@@ -5053,8 +5167,9 @@ function fillSettleOptions(calc, clientGives) {
   var opts = [['VND нал', 'VND нал'], ['USDT', 'USDT']];
   if (calc.euro && other === 'VND') opts = [['VND нал', 'VND нал']];
   if (calc.euro && other === 'USDT') opts = [['USDT', 'USDT']];
+  if (!calc.euro) ddSettleExtra_().forEach(function (v) { opts.push([v, v]); });
   var html = opts.length > 1 ? '<option value="">— выберите —</option>' : '';
-  for (var i = 0; i < opts.length; i++) html += '<option value="' + opts[i][0] + '">' + opts[i][1] + '</option>';
+  for (var i = 0; i < opts.length; i++) html += '<option value="' + escHtml(opts[i][0]) + '">' + escHtml(opts[i][1]) + '</option>';
   sel.innerHTML = html;
   sel.disabled = opts.length === 1;
   if (opts.length === 1) sel.value = opts[0][0];
@@ -7508,6 +7623,13 @@ function cl2RenderRaif(r) {
     'Точную сумму видит только владелец. Пересчитайте остаток на карте и проверьте, все ли переводы внесены.</div>';
 }
 
+function cl2AdjNote_(cr) {
+  if (!cr || !cr.adjCount) return '';
+  var amt = cl2IsOwner() && typeof cr.adjCrypto === 'number' ? ': ' + (cr.adjCrypto >= 0 ? '+' : '\u2212') + usdt4(Math.abs(cr.adjCrypto)) + ' USDT' : '';
+  return '<div class="help" style="margin-top:4px;">Учтены доначисления за прошлые дни (' + cr.adjCount + ' шт.)' + amt +
+    ' — операции, которые попали в закрытый день или ушли из него после закрытия. В отчёте они будут отдельным блоком.</div>';
+}
+
 function cl2RenderCrypto(cr) {
   if (!cr) return '';
   if (cr.pendingTails) {
@@ -7525,11 +7647,11 @@ function cl2RenderCrypto(cr) {
     var selfTxt = '';
     if (cl2State && cl2State.selfAdded && cl2State.selfAdded.nums && cl2State.selfAdded.nums.length) selfTxt = ' В том числе отмеченный доход партнёра.';
     else if (cr.selfWait) selfTxt = ' Доход партнёра не отмечен как пришедший — останется долгом.';
-    return '<div style="padding:6px 0;">Крипта сходится: ' + usdt4(cr.fact) + ' USDT.' + selfTxt + '</div>';
+    return '<div style="padding:6px 0;">Крипта сходится: ' + usdt4(cr.fact) + ' USDT.' + selfTxt + '</div>' + cl2AdjNote_(cr);
   }
   var hints = (cr.hints || []).map(function (h) { return '<li style="margin-bottom:4px;">' + escHtml(h) + '</li>'; }).join('');
   return '<div class="error">Крипта не сходится: вписано ' + usdt4(cr.fact) + ' USDT' + (cr.diffHint ? ' — ' + escHtml(cr.diffHint) : '') + '. ' +
-    'Точную сумму видит только владелец.</div>' +
+    'Точную сумму видит только владелец.</div>' + cl2AdjNote_(cr) +
     (hints ? '<div class="help"><b>Что перепроверить.</b><ul style="margin:6px 0 0 18px;padding:0;">' + hints + '</ul></div>' : '');
 }
 
@@ -8595,6 +8717,11 @@ function collectExchange() {
       : '';
     if (via && !lastCalc.settleCur) {
       document.getElementById('finalResult').innerHTML = '<div class="error">Выберите, за что рассчитались с партнёром: VND нал или USDT</div>';
+      return false;
+    }
+    var ddErr = ddPickError_(lastCalc);
+    if (ddErr) {
+      document.getElementById('finalResult').innerHTML = '<div class="error">' + escHtml(ddErr) + '</div>';
       return false;
     }
     if (via && lastCalc.partnerAmount === '') {
@@ -10306,6 +10433,7 @@ function raifSubmit() {
     loadSourceOptions();
     loadCourierOptions();
     loadMismatchOptions();
+    loadDropdowns();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
