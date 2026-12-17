@@ -1188,9 +1188,87 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     '<button type="button" class="btn-calc" onclick="crmPromos.save()">Сохранить</button>' +
     '<button type="button" style="margin-top:6px;background:#eee;color:#333;" onclick="crmPromos.reset()">Очистить форму</button>' +
     '<div id="crmPrMsg" style="margin-top:8px;"></div></div>';
+  function debtNum(v) {
+    var n = Number(v) || 0;
+    return (n < 0 ? '\u2212' : '') + Math.abs(n).toFixed(4).replace('.', ',');
+  }
+  function debtSign(v) { var n = Number(v) || 0; return (n > 0 ? '+' : (n < 0 ? '\u2212' : '')) + Math.abs(n).toFixed(4).replace('.', ','); }
+  function debtMsg(t, bad) { var m = opsEl('crmDebtMsg'); if (m) m.innerHTML = t ? '<div class="' + (bad ? 'error' : 'help') + '">' + opsEsc(t) + '</div>' : ''; }
+  function debtWhen(at) {
+    if (!at) return '';
+    var d = new Date(at);
+    if (isNaN(d.getTime())) return '';
+    try { return d.toLocaleString('ru-RU', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch (e) { return d.toISOString().slice(0, 16); }
+  }
+  function debtDay(k) { return k ? k.slice(8, 10) + '.' + k.slice(5, 7) : ''; }
+  var debtReq = '';
+  function debtRender(r) {
+    var box = opsEl('crmDebtBody');
+    if (!box) return;
+    if (!r.active) {
+      box.innerHTML = '<div class="help">Схема ещё не запущена. После запуска долг Юле = 0, а доходы всех операций, у которых он уже посчитан, CRM считает рассчитанными по-старому — в долг они не попадут. ' +
+        'Дальше в долг пойдёт доход каждой операции, как только у неё посчитан доход (вписан курс), и поправки, если операцию потом изменят.</div>' +
+        '<button type="button" class="btn-calc" onclick="crmDebt.preview()">Запустить: долг Юле = 0</button>';
+      return;
+    }
+    var rows = (r.rows || []).map(function (x) {
+      var what = x.kind === 'начисление' ? 'доход ' + opsEsc(x.opNum) + (x.opDate ? ' за ' + debtDay(x.opDate) : '')
+        : (x.kind === 'поправка' ? 'поправка ' + opsEsc(x.opNum) + (x.opDate ? ' за ' + debtDay(x.opDate) : '') + (x.note ? ' — ' + opsEsc(x.note) : '')
+        : opsEsc(x.kind) + (x.note ? ' — ' + opsEsc(x.note) : ''));
+      return '<div style="display:flex;justify-content:space-between;gap:8px;border-top:1px solid #eee;padding:6px 0;font-size:13px;">' +
+        '<span><span style="color:#888;">' + debtWhen(x.at) + '</span> ' + what + '</span>' +
+        '<span style="white-space:nowrap;text-align:right;"><b style="color:' + (Number(x.amount) < 0 ? '#a33' : '#2e7d32') + ';">' + debtSign(x.amount) + '</b><br><span style="color:#888;">долг ' + debtNum(x.debtAfter) + '</span></span></div>';
+    }).join('');
+    box.innerHTML = '<div style="font-size:22px;font-weight:bold;margin:4px 0;">Долг Юле: ' + debtNum(r.debt) + ' USDT</div>' +
+      (r.waiting ? '<div class="help">Ждут курса: ' + r.waiting + ' операций — их доход добавится к долгу, когда впишут курс.</div>' : '') +
+      '<label>Перевёл Юле, USDT</label><input type="text" id="crmDebtAmt" inputmode="decimal" placeholder="например, 480">' +
+      '<label>Комментарий</label><input type="text" id="crmDebtNote" maxlength="200" placeholder="необязательно">' +
+      '<button type="button" class="btn-calc" onclick="crmDebt.transfer()">Записать перевод Юле</button>' +
+      '<h3 style="margin-top:14px;">Из чего сложился долг</h3>' + (rows || '<div class="help">Строк пока нет</div>');
+  }
+  window.crmDebt = {
+    load: function () {
+      debtMsg('');
+      var box = opsEl('crmDebtBody');
+      if (box) box.innerHTML = '<div class="help">Загружаю\u2026</div>';
+      crmFetch('/debt/view', {}, 'POST', function (r) { if (r && r.error) { debtMsg(r.error, true); return; } debtRender(r); }, function (e) { debtMsg('Не загрузилось: ' + String((e && e.message) || e), true); });
+    },
+    preview: function () {
+      crmFetch('/debt/start', { apply: false }, 'POST', function (r) {
+        if (r && r.error) { debtMsg(r.error, true); return; }
+        var w = r.waiting || [];
+        var box = opsEl('crmDebtBody');
+        box.innerHTML = '<div class="help">Операций с посчитанным доходом: <b>' + r.base + '</b> — считаются рассчитанными по-старому, в долг не попадут.' +
+          (w.length ? '<br>Ждут курса: <b>' + w.length + '</b> (' + opsEsc(w.slice(0, 15).join(', ')) + (w.length > 15 ? '\u2026' : '') + '). Их доход по-старому не рассчитан — он пойдёт в долг Юле, когда впишут курс.' : '') +
+          '</div><button type="button" class="btn-calc" onclick="crmDebt.start()">Да, запустить: долг Юле = 0</button>' +
+          '<button type="button" style="margin-top:6px;background:#eee;color:#333;" onclick="crmDebt.load()">Отмена</button>';
+      }, function (e) { debtMsg('Не получилось: ' + String((e && e.message) || e), true); });
+    },
+    start: function () {
+      crmFetch('/debt/start', { apply: true }, 'POST', function (r) {
+        if (r && r.error) { debtMsg(r.error, true); return; }
+        debtMsg('Запущено: долг Юле = 0');
+        window.crmDebt.load();
+      }, function (e) { debtMsg('Не получилось: ' + String((e && e.message) || e), true); });
+    },
+    transfer: function () {
+      var raw = String(opsEl('crmDebtAmt').value || '').replace(/[\s\u00A0]/g, '').replace(',', '.');
+      var amt = Number(raw);
+      if (!(amt > 0)) { debtMsg('Впишите сумму перевода числом', true); return; }
+      if (!window.confirm('Записать перевод Юле ' + amt + ' USDT?')) return;
+      if (!debtReq) debtReq = 'd' + Date.now() + Math.random().toString(36).slice(2, 8);
+      crmFetch('/debt/transfer', { amount: amt, note: opsEl('crmDebtNote').value || '', requestId: debtReq }, 'POST', function (r) {
+        if (r && r.error) { debtMsg(r.error, true); return; }
+        debtReq = '';
+        debtMsg('Записано. Долг Юле: ' + debtNum(r.debt) + ' USDT');
+        window.crmDebt.load();
+      }, function (e) { debtMsg('Не записалось: ' + String((e && e.message) || e) + '. Нажмите ещё раз — дубля не будет', true); });
+    }
+  };
+  var DEBT_PANEL = '<div class="card"><h3>Долг Юле</h3><div id="crmDebtMsg"></div><div id="crmDebtBody"></div></div>';
   window.crmCab = {
     home: function () {
-      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel'].forEach(function (id) { var el = opsEl(id); if (el) el.style.display = 'none'; });
+      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel'].forEach(function (id) { var el = opsEl(id); if (el) el.style.display = 'none'; });
       var home = opsEl('crmCabHome');
       if (home) home.style.display = 'block';
       var adm = opsEl('crmCabAdmin');
@@ -1202,6 +1280,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmChPanel\')">Каналы заявок</button>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmSecPanel\')">Разделы CRM</button>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmPrPanel\')">Акции</button>' +
+          '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmDebtPanel\')">Долг Юле</button>' +
           '<button type="button" class="btn-calc" id="crmPushBtn" onclick="crmCab.push()">Пуш в таблицу</button></div>'
         : (crmRole() === 'senior'
           ? '<div class="card"><h3>Таблица</h3><button type="button" class="btn-calc" id="crmPushBtn" onclick="crmCab.push()">Пуш в таблицу</button></div>'
@@ -1238,13 +1317,14 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       if (crmRole() !== 'owner') return;
       var home = opsEl('crmCabHome');
       if (home) home.style.display = 'none';
-      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel'].forEach(function (x) { var el = opsEl(x); if (el) el.style.display = x === id ? 'block' : 'none'; });
+      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel'].forEach(function (x) { var el = opsEl(x); if (el) el.style.display = x === id ? 'block' : 'none'; });
       if (id === 'crmOpsPanel') window.crmOps.load();
       if (id === 'crmSecPanel') window.crmSec.load();
       if (id === 'crmStPanel') window.crmSt.load();
       if (id === 'crmRpPanel') window.crmReplies.load();
       if (id === 'crmChPanel') window.crmChannels.load();
       if (id === 'crmPrPanel') window.crmPromos.load();
+      if (id === 'crmDebtPanel') window.crmDebt.load();
     }
   };
   function crmRole() { return window.role === 'owner' ? 'owner' : (window.role === 'senior' ? 'senior' : 'operator'); }
@@ -1284,7 +1364,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       });
       var stub = opsEl('crmTab_stub');
       if (stub) stub.style.display = blocked ? 'block' : 'none';
-      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel'].forEach(function (id) { var el = opsEl(id); if (el && key !== 'cab') el.style.display = 'none'; });
+      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel'].forEach(function (id) { var el = opsEl(id); if (el && key !== 'cab') el.style.display = 'none'; });
       if (blocked) return;
       if (key === 'feed' && !(opts && opts.keep)) window.crmDeals.load();
       if (key === 'clients' && !(opts && opts.keep)) window.crmClients.load();
@@ -1391,7 +1471,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       d.id = x[0]; d.style.display = 'none'; d.innerHTML = x[1];
       app.appendChild(d);
     });
-    [['crmOpsPanel', OPS_PANEL], ['crmStPanel', ST_PANEL], ['crmRpPanel', RP_PANEL], ['crmChPanel', CH_PANEL], ['crmSecPanel', SEC_PANEL], ['crmPrPanel', PR_PANEL]].forEach(function (x) {
+    [['crmOpsPanel', OPS_PANEL], ['crmStPanel', ST_PANEL], ['crmRpPanel', RP_PANEL], ['crmChPanel', CH_PANEL], ['crmSecPanel', SEC_PANEL], ['crmPrPanel', PR_PANEL], ['crmDebtPanel', DEBT_PANEL]].forEach(function (x) {
       var d = document.createElement('div');
       d.id = x[0]; d.style.display = 'none';
       d.innerHTML = '<button type="button" style="width:auto;margin:0 0 8px;padding:6px 12px;background:#eee;color:#333;" onclick="crmCab.home()">← Кабинет</button>' + x[1];
@@ -1542,7 +1622,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       { el: tourId('modeDirect'), text: '<b>Теперь крипта.</b><br>Вернись в режим «Прямой».', cond: function () { return W.mode === 'direct'; } },
       { el: tourId('cityBtns'), skip: tourCitySet, text: '<b>Снова город.</b><br>Город после смены режима сбросился — нажми «Дананг».', cond: tourCitySet },
       { el: tourId('valFrom'), acts: ['formFrom', 'valTo', 'formTo', 'sumFrom', 'btnCalc'], text: '<b>USDT на донги.</b><br>Выбери USDT → VND нал, впиши 500 и нажми «Посчитать».', cond: function () { return tourCalced('direct', 'sumTo', 'USDT'); } },
-      { el: tourId('tgAccount'), inputId: 'tgAccount', text: '<b>ТГ-аккаунт клиента.</b><br>По нему операция связывается с клиентом в CRM. Впиши @test и нажми «Готово» на клавиатуре.', cond: function () { return tourText('tgAccount'); } },
+      { el: tourId('tgAccount'), inputId: 'tgAccount', doneBtn: true, text: '<b>ТГ-аккаунт клиента.</b><br>По нему операция связывается с клиентом в CRM. Впиши test (без @) и нажми «Готово» ниже.', cond: function () { return tourText('tgAccount'); } },
       { el: tourId('source'), text: '<b>Источник.</b><br>Откуда пришёл клиент — нажми на список и выбери любой вариант.', cond: function () { return tEl('source').value !== ''; } },
       { el: tourId('courier'), text: '<b>Кто выдаёт деньги.</b><br>Нажми на список и выбери курьера или самовывоз.', cond: function () { return tEl('courier').value !== ''; } },
       { el: tourId('btnConfirm'), text: '<b>Перенос в реестр.</b><br>В работе эта кнопка записывает операцию в реестр. Сейчас учебный режим — жми смело, ничего не запишется.', cond: function () { return !!(tourS && tourS.sim); } },
@@ -1561,21 +1641,27 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     document.body.appendChild(cd);
   }
   function tourStep_() { return tourS ? tourS.steps[tourS.idx] : null; }
-  function tourShow() {
+  function tourShow(back) {
     var st = tourStep_();
     while (st && st.skip && st.skip()) { tourS.idx++; st = tourStep_(); }
     if (!st) { tourExit(); return; }
     var cd = tEl('tourCard');
+    var navBtn = 'width:auto;margin:0;padding:6px 10px;background:none;color:#4a86e8;font-size:14px;border:1px solid #c3d3f0;border-radius:8px;';
+    var nav = '<div style="margin-top:8px;display:flex;justify-content:space-between;gap:8px;">' +
+      (tourS.idx > 0 ? '<button type="button" id="tourBackBtn" style="' + navBtn + '" onclick="tour.back()">← Назад</button>' : '<span></span>') +
+      (st.manual ? '<span></span>' : '<button type="button" id="tourFwdBtn" style="' + navBtn + '" onclick="tour.next()">Вперёд →</button>') + '</div>';
     cd.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">' +
       '<b style="font-size:13px;color:#4a86e8;">Глава ' + tourS.ch + ' · шаг ' + (tourS.idx + 1) + ' из ' + tourS.steps.length + '</b>' +
       '<button type="button" style="width:auto;margin:0;padding:2px 10px;background:none;color:#999;font-size:18px;" onclick="tour.exit()">✕</button></div>' +
       '<div>' + st.text + '</div>' +
-      (st.manual ? '<button type="button" class="btn-calc" style="margin-top:10px;" onclick="tour.next()">' + (st.label || 'Дальше') + '</button>'
-        : '<div style="margin-top:8px;text-align:right;"><button type="button" style="width:auto;margin:0;padding:4px 8px;background:none;color:#999;font-size:13px;text-decoration:underline;" onclick="tour.next()">Пропустить шаг</button></div>');
+      (st.doneBtn ? '<button type="button" id="tourDoneBtn" class="btn-calc" style="margin-top:10px;background:#2e7d32;" disabled onclick="tour.done()">Готово</button>' : '') +
+      (st.manual ? '<button type="button" class="btn-calc" style="margin-top:10px;" onclick="tour.next()">' + (st.label || 'Дальше') + '</button>' : '') +
+      nav;
     tourS.shownAt = Date.now();
     tourS.acted = false;
     tourS.blurred = false;
     tourS.passing = false;
+    tourS.noAuto = !!back;
     if (st.onEnter) try { st.onEnter(); } catch (e) {}
     if (st.done && !tourS.doneSent) {
       tourS.doneSent = true;
@@ -1630,8 +1716,32 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     var st = tourStep_();
     if (!st) { tourExit(); return; }
     if (tourS.passing) return;
+    if (st.doneBtn) tourDoneSync_(st);
+    if (tourS.noAuto && !tourS.acted) { tourPlace(); return; }
     if (tourStepOk(st) && Date.now() - (tourS.shownAt || 0) >= TOUR_MIN_MS) { tourPass(st); return; }
     tourPlace();
+  }
+  function tourDoneSync_(st) {
+    var b = tEl('tourDoneBtn'), inp = st.inputId ? tEl(st.inputId) : null;
+    if (b) b.disabled = !(inp && String(inp.value || '').replace(/\s/g, '') !== '');
+  }
+  function tourDone() {
+    if (!tourS || tourS.passing) return;
+    var st = tourStep_();
+    if (!st || !st.doneBtn) return;
+    var inp = st.inputId ? tEl(st.inputId) : null;
+    if (!(inp && String(inp.value || '').replace(/\s/g, '') !== '')) return;
+    tourS.blurred = true;
+    tourS.acted = true;
+    if (Date.now() - (tourS.shownAt || 0) < TOUR_MIN_MS) tourS.shownAt = Date.now() - TOUR_MIN_MS;
+    tourPass(st);
+  }
+  function tourBack() {
+    if (!tourS || tourS.idx <= 0) return;
+    tourS.passing = false;
+    tourS.idx--;
+    while (tourS.idx > 0 && tourS.steps[tourS.idx].skip && tourS.steps[tourS.idx].skip()) tourS.idx--;
+    tourShow(true);
   }
   function tourPass(st) {
     tourS.passing = true;
@@ -1682,6 +1792,8 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       tourShow();
     },
     next: function () { tourNext(); },
+    back: function () { tourBack(); },
+    done: function () { tourDone(); },
     exit: function () { tourExit(); }
   };
 })();
