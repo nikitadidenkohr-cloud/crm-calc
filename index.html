@@ -4762,15 +4762,15 @@ function openPartnerModal(payload, res) {
     (gives ? 'Клиент отдаёт ' : 'Клиент получает ') + (usdPart || (pmCur + ' нал')) + ' → ' + (gives ? payload.valTo : payload.valFrom);
   document.getElementById('pmBtnCash').style.display = noCash ? 'none' : '';
   var pmOther = gives ? payload.valTo : payload.valFrom;
-  var pmOnlyVnd = pmCur === 'EUR' && pmOther === 'VND', pmOnlyUsdt = pmCur === 'EUR' && pmOther === 'USDT';
+  var pmOnlyUsdt = pmCur === 'EUR' && pmOther === 'USDT';
   document.getElementById('pmBtnVnd').style.display = pmOnlyUsdt ? 'none' : '';
-  document.getElementById('pmBtnUsdt').style.display = pmOnlyVnd ? 'none' : '';
+  document.getElementById('pmBtnUsdt').style.display = '';
   document.getElementById('pmHelp').innerHTML = isRub
     ? '<b>Почему показан этот экран.</b> Наличные рубли мы обязаны сразу продать партнёру (или купить у него), иначе в кассе не восполнится то, что мы отдали клиенту. Поэтому вариантов два: расчёт в VND нал или в USDT. Впишите курс партнёра: по нему считается наш доход по этой операции. Варианта «оставить в кассе» или «заполнить позже» для рублей нет.'
     : (pmOld
       ? '<b>Почему показан этот экран.</b> Старые доллары идут только через партнёра: сумму клиента считает цена старых долларов, а курс партнёра нужен, чтобы посчитать наш доход. Выберите, в чём с ним рассчитываетесь, и впишите курс.'
       : (pmCur === 'EUR'
-        ? '<b>Почему показан этот экран.</b> Евро всегда идут через партнёра. Впишите его курс на сейчас — это себестоимость евро в этой операции: от неё калькулятор считает сумму клиента с нашим процентом. Курс EUR из «Курсов» не используется.'
+        ? '<b>Почему показан этот экран.</b> Евро всегда идут через партнёра. Выберите, в чём с ним рассчитываетесь — VND нал или USDT, и впишите его курс на сейчас: это себестоимость евро в этой операции, от неё калькулятор считает сумму клиента с нашим процентом. Курс EUR из «Курсов» не используется.'
         : '<b>Почему показан этот экран.</b> Для наличных USD или EUR через партнёра нужен его курс: он определяет, сколько реально стоит эта операция для нас. Выберите, в чём с ним рассчитываетесь, и впишите курс. Если «Из кассы», курс не нужен: доллары идут 1 к 1 внутри команды.'));
   document.getElementById('pmError').style.display = 'none';
   var last = pmLast[pmKey(payload)] || {};
@@ -4779,7 +4779,6 @@ function openPartnerModal(payload, res) {
   document.getElementById('partnerModal').style.display = 'flex';
   var pmDef = noCash && last.choice === 'cash' ? 'VND нал' : (last.choice || 'VND нал');
   if (pmOnlyUsdt) pmDef = 'USDT';
-  if (pmOnlyVnd) pmDef = 'VND нал';
   pmPick(pmDef);
   if (last.rate) { document.getElementById('pmRate').value = last.rate; pmUpdateHint(); }
 }
@@ -5165,7 +5164,6 @@ function fillSettleOptions(calc, clientGives) {
   var sel = document.getElementById('settleCur');
   var other = clientGives ? calc.valTo : calc.valFrom;
   var opts = [['VND нал', 'VND нал'], ['USDT', 'USDT']];
-  if (calc.euro && other === 'VND') opts = [['VND нал', 'VND нал']];
   if (calc.euro && other === 'USDT') opts = [['USDT', 'USDT']];
   if (!calc.euro) ddSettleExtra_().forEach(function (v) { opts.push([v, v]); });
   var html = opts.length > 1 ? '<option value="">— выберите —</option>' : '';
