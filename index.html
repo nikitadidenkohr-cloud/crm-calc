@@ -59,7 +59,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     tailsRecheckFromClient: k('/tails/recheck', [null, 'key']),
     raifTabDataFromClient: k('/raif/tab', [null]),
     raifTabRefreshFromClient: k('/raif/tab', [null]),
-    raifListsFromClient: k('/raif/tab', [null, null]),
+    raifListsFromClient: k('/raif/lists', [null, 'force']),
     raifManualAddFromClient: k('/raif/manual/save', [null, 'sign', 'payload']),
     raifManualEditFromClient: k('/raif/manual/save', [null, 'sign', 'payload', 'edit']),
     raifManualCancelFromClient: k('/raif/manual/cancel', [null, 'edit']),
@@ -10123,7 +10123,8 @@ function raifEnsureLists(force, btn) {
     .withSuccessHandler(function (res) {
       raifListsBusy = false;
       raifApplyLists(res && res.lists, (res && (res.error || res.listsError)) || '');
-      var ok = !!(res && res.lists) && raifListsReady();
+      var ok = !!(res && res.lists) && raifListsReady() && !(res && res.warn);
+      if (res && res.warn && raifListsReady()) raifListsMsgSet('<div class="error">Не обновилось из таблицы: ' + escHtml(res.warn) + '. Пока показаны прежние списки</div>');
       if (btn) btnSet(btn, ok ? '✓ Списки обновлены' : 'Не обновлено', ok ? 'done' : 'fail', false, 'Обновить списки', ok ? 2000 : 2500);
     })
     .withFailureHandler(function (err) {
