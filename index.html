@@ -1624,7 +1624,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
         var el = opsEl('crmTab_' + t.key);
         if (el) el.style.display = (!blocked && t.key === key) ? 'block' : 'none';
         var btn = opsEl('crmTabBtn_' + t.key);
-        if (btn) { btn.style.color = t.key === key ? '#4a86e8' : '#777'; btn.style.fontWeight = t.key === key ? '700' : '400'; }
+        if (btn) { btn.style.color = t.key === key ? '#2B3E2B' : '#95989E'; btn.style.fontWeight = t.key === key ? '700' : '400'; btn.style.borderTop = t.key === key ? '3px solid #A5BB1A' : '3px solid transparent'; }
       });
       var stub = opsEl('crmTab_stub');
       if (stub) stub.style.display = blocked ? 'block' : 'none';
@@ -1738,12 +1738,12 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     [['crmOpsPanel', OPS_PANEL], ['crmStPanel', ST_PANEL], ['crmRpPanel', RP_PANEL], ['crmChPanel', CH_PANEL], ['crmSecPanel', SEC_PANEL], ['crmPrPanel', PR_PANEL], ['crmDebtPanel', DEBT_PANEL]].forEach(function (x) {
       var d = document.createElement('div');
       d.id = x[0]; d.style.display = 'none';
-      d.innerHTML = '<button type="button" style="width:auto;margin:0 0 8px;padding:6px 12px;background:#eee;color:#333;" onclick="crmCab.home()">← Кабинет</button>' + x[1];
+      d.innerHTML = '<button type="button" style="width:auto;margin:0 0 8px;padding:7px 14px;background:#ECE4F3;color:#2B3E2B;border-radius:999px;font-weight:700;" onclick="crmCab.home()">← Кабинет</button>' + x[1];
       app.appendChild(d);
     });
     var bar = document.createElement('div');
     bar.id = 'crmTabbar';
-    bar.style.cssText = 'position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #ddd;z-index:50;padding-bottom:env(safe-area-inset-bottom);';
+    bar.style.cssText = 'position:fixed;left:0;right:0;bottom:0;background:#fff;box-shadow:0 -4px 20px rgba(43,62,43,.08);z-index:50;padding-bottom:env(safe-area-inset-bottom);';
     try {
       var vm = document.createElement('style');
       vm.textContent = '#crmTabbar button{min-height:48px;} @media (max-width:520px){ #crmOpsPanel,#crmStPanel,#crmRpPanel,#crmChPanel,#crmSecPanel{padding:10px;} }';
@@ -2358,8 +2358,17 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   button { border-radius: 16px; font-weight: 800; }
   .btn-calc { background: var(--lime); color: var(--ink); }
   .btn-confirm { background: var(--ink); color: #fff; }
-  .tab { background: var(--lav-soft); color: var(--muted); border-bottom: 1px solid var(--bg); }
-  .tab.active { background: var(--ink); color: #fff; }
+  .tabs { background: var(--lav-soft); border-radius: 999px; padding: 3px; gap: 3px; overflow: visible; }
+  .tab { background: transparent; color: var(--muted); border-bottom: 0; border-radius: 999px; padding: 10px 4px; }
+  .tab.active { background: #fff; color: var(--ink); box-shadow: 0 2px 8px rgba(43,62,43,.12); }
+  .help { background: var(--lav-soft); border-left-color: var(--lav); border-radius: 8px; color: #55535e; }
+  .help b { color: var(--ink); }
+  button.help-btn { border-color: var(--lav); background: var(--lav-soft); color: var(--ink); }
+  button.help-btn.on { background: var(--lav); color: #fff; }
+  .pm-seg button { background: var(--lav-soft); color: var(--ink); border-radius: 999px; }
+  .result { text-align: left; padding: 18px 16px; }
+  .result small { display: block; font-size: 13px; font-weight: 700; color: rgba(43,62,43,.75); }
+  .result .big { font-size: 34px; line-height: 1.15; letter-spacing: -.02em; margin-top: 2px; }
   .result { color: var(--ink); background: var(--lime); border-radius: 16px; font-variant-numeric: tabular-nums; }
   .error { color: var(--red); }
   .cal-grid button.sel { background: var(--ink); }
@@ -2401,7 +2410,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
 </template>
 
 <div id="calcPanel">
-<div class="card" id="edCalcBanner" style="display:none;background:#fff8e1;border:1px solid #f1c232;">
+<div class="card" id="edCalcBanner" style="display:none;background:#FEE9DC;border:1px solid #FA682F;">
   <h3 id="edCalcTitle" style="margin-top:0;">Правка операции</h3>
   <div style="color:#666;font-size:13px;margin-bottom:10px;">Операция открыта так, как её перенесли из калькулятора. Измените что нужно, нажмите «Посчитать», затем «Сохранить правку». Номер операции не меняется. Если изменить сумму от клиента, выдача пересчитается по курсу дня операции.</div>
   <div style="margin:0 0 10px;"><label for="edCalcDate">Дата операции</label><select id="edCalcDate" onchange="edCalcDateChange()"></select></div>
@@ -2423,7 +2432,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   <div class="help" id="edCityNote" style="display:none;color:#b45f06;">Город в правке не меняется. Чтобы сменить город, аннулируйте операцию и внесите её заново</div>
   <div id="ddWarn" class="stale-warn" style="display:none;margin-top:8px;"></div>
   <div class="help"><b>Зачем это поле.</b> Касса, выводы донгов и номер операции привязаны к городу. Если выбрать не тот город, вечером не сойдётся закрытие кассы. Поле не заполняется само и не запоминает прошлый выбор — выбирайте на каждой операции.</div>
-  <div id="cityGateHint" style="color:#c00;font-weight:700;font-size:15px;margin-top:10px;">Пока город не выбран, калькулятор закрыт</div>
+  <div id="cityGateHint" style="color:#E63A26;font-weight:700;font-size:15px;margin-top:10px;">Пока город не выбран, калькулятор закрыт</div>
 </div>
 
 <div class="card" id="opDateCard" style="display:none;">
@@ -2469,8 +2478,8 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   <input type="text" id="sumFrom" inputmode="decimal" autocomplete="off" oninput="fmtInput(this, sumDec('From'))">
   <div id="mcFrom"></div>
   <div style="margin-top:10px;">
-    <button type="button" id="mcAddFrom" onclick="mcAdd('From')" style="background:#eef2fb;color:#2a4d8f;border:1px solid #c3d3f0;border-radius:6px;padding:7px 14px;font-size:14px;cursor:pointer;margin-right:6px;">+ ещё валюта</button>
-    <button type="button" id="mcDelFrom" onclick="mcRemove('From')" style="background:#fbeeee;color:#8f2a2a;border:1px solid #f0c3c3;border-radius:6px;padding:7px 14px;font-size:14px;cursor:pointer;display:none;">− убрать</button>
+    <button type="button" id="mcAddFrom" onclick="mcAdd('From')" style="background:#ECE4F3;color:#2B3E2B;border:0;border-radius:999px;padding:8px 16px;font-size:14px;font-weight:700;cursor:pointer;margin-right:6px;">+ ещё валюта</button>
+    <button type="button" id="mcDelFrom" onclick="mcRemove('From')" style="background:#FBE4E0;color:#E63A26;border:0;border-radius:999px;padding:8px 16px;font-size:14px;font-weight:700;cursor:pointer;display:none;">− убрать</button>
   </div>
 </div>
 
@@ -2507,8 +2516,8 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   <input type="text" id="sumTo" inputmode="decimal" autocomplete="off" oninput="fmtInput(this, sumDec('To'))">
   <div id="mcTo"></div>
   <div style="margin-top:10px;">
-    <button type="button" id="mcAddTo" onclick="mcAdd('To')" style="background:#eef2fb;color:#2a4d8f;border:1px solid #c3d3f0;border-radius:6px;padding:7px 14px;font-size:14px;cursor:pointer;margin-right:6px;">+ ещё валюта</button>
-    <button type="button" id="mcDelTo" onclick="mcRemove('To')" style="background:#fbeeee;color:#8f2a2a;border:1px solid #f0c3c3;border-radius:6px;padding:7px 14px;font-size:14px;cursor:pointer;display:none;">− убрать</button>
+    <button type="button" id="mcAddTo" onclick="mcAdd('To')" style="background:#ECE4F3;color:#2B3E2B;border:0;border-radius:999px;padding:8px 16px;font-size:14px;font-weight:700;cursor:pointer;margin-right:6px;">+ ещё валюта</button>
+    <button type="button" id="mcDelTo" onclick="mcRemove('To')" style="background:#FBE4E0;color:#E63A26;border:0;border-radius:999px;padding:8px 16px;font-size:14px;font-weight:700;cursor:pointer;display:none;">− убрать</button>
   </div>
 
 </div>
@@ -2547,7 +2556,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
 </div>
 </div>
 
-<div class="card" id="selfCard" style="display:none;background:#fff8e6;">
+<div class="card" id="selfCard" style="display:none;background:#FEE9DC;">
   <h3>Курсы партнёра <span id="selfName" style="font-weight:normal;"></span></h3>
   <div class="help"><b>Зачем этот блок.</b> Этот обмен провёл партнёр из своей кассы. Его курсы нужны, только чтобы посчитать наш доход: сумму клиенту они не меняют.<br>• <b>Курс USDT-VND</b> — сколько донгов партнёр даёт за 1 USDT. Пятизначное число, сейчас около 26 600. Сюда не вписывается сумма обмена. Не нужен, если клиент отдал наличные доллары: доход в донгах считается по курсу партнёра за 1 USD из окна партнёра, а в USDT переводится по курсу USDT-VND с Bybit на момент операции — калькулятор берёт его сам.<br>• <b>Курс RUB-USDT</b> — сколько рублей за 1 USDT, около 80–90. Нужен, только если клиент отдал рубли безналом.<br>• Клиент отдал наличные рубли, доллары или евро — выше отметьте «Через партнёра», выберите «VND нал» и впишите его курс в донгах.<br>Без курсов операция не перенесётся.</div>
   <div id="selfRubBox">
@@ -2667,7 +2676,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   <div class="help" id="givenHelp"><b>Зачем это поле.</b> Заполняется на каждой операции. В реестр должна попасть сумма, которую клиент получил на самом деле, а не расчётная. Если выдали или перевели ровно столько, сколько посчитал калькулятор, нажмите «Выдали как посчитано». Если сумма другая (не было мелких купюр, отдали круглее, округлили перевод и т. п.), впишите свою. Без этого перенести операцию в таблицу нельзя.</div>
   <label id="givenLabel">Фактически выдали</label>
   <input type="text" id="givenAmount" inputmode="decimal" autocomplete="off" oninput="fmtInput(this, decFor(givenCur)); givenHint()">
-  <button type="button" id="givenSame" style="background:#d9ead3;color:#274e13;margin-top:8px;padding:12px;" onclick="givenFill()">Выдали как посчитано</button>
+  <button type="button" id="givenSame" style="background:#EEF3CF;color:#2B3E2B;margin-top:8px;padding:12px;" onclick="givenFill()">Выдали как посчитано</button>
   <div id="givenHintText" style="color:#666;font-size:13px;margin-top:8px;"></div>
   
   <div id="givenReasonBox" style="display:none;margin-top:12px;">
@@ -2678,14 +2687,14 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
 </div>
 
 
-<div class="card" id="doCard" style="display:none;background:#f3f7ff;">
+<div class="card" id="doCard" style="display:none;background:#ECE4F3;">
   <h3 style="margin-top:0;">Обмены в этой операции</h3>
   <div class="help">Каждый обмен уйдёт в реестр своей строкой под общим номером: основной без суффикса, следующие — .2, .3. У каждого свои валюты, курс, курьер и оператор. Нажмите на заголовок обмена, чтобы свернуть или развернуть.</div>
   <div id="doList"></div>
 </div>
 
 <div id="doAddBox" style="display:none;margin:10px 0;">
-  <button type="button" id="btnDoAdd" onclick="doAddExchange()" style="background:#eaf3ea;color:#274e13;border:1px solid #bcd6bc;border-radius:8px;padding:11px 16px;font-size:15px;cursor:pointer;width:100%;">+ доп обмен (сохранить этот и добавить ещё)</button>
+  <button type="button" id="btnDoAdd" onclick="doAddExchange()" style="background:#EEF3CF;color:#2B3E2B;border:0;border-radius:12px;padding:12px 16px;font-size:15px;font-weight:700;cursor:pointer;width:100%;">+ доп обмен (сохранить этот и добавить ещё)</button>
   <div class="help">Текущий посчитанный обмен сохранится в список выше, а форма очистится под следующий. Все обмены переносятся вместе кнопкой «Подтвердить».</div>
 </div>
 
@@ -4607,7 +4616,7 @@ function mcMergeHtml_(b, res) {
     html += mcRoundSegHtml_(b, m.roundRow, 'Разница с фактической выдачей — за счёт:');
     return html;
   }
-  html += '<div class="result">К выдаче: ' + fmtMoney(m.total, vt) + ' ' + vt + '</div>';
+  html += '<div class="result"><small>К выдаче</small><div class="big">' + fmtMoney(m.total, vt) + ' ' + vt + '</div></div>';
   for (i = 0; i < res.rows.length; i++) {
     rw = res.rows[i]; pr = b.pairs[i];
     html += '<div style="text-align:center;color:#555;font-size:14px;">' + fmtMoney(rw.sumFrom, pr.valFrom) + ' ' + mcCurName_(pr) + ' \u2192 ' +
@@ -5431,13 +5440,13 @@ function runCalc(payload) {
         lastCalc.sumTo = res.sumTo;
         document.getElementById('sumTo').value = fmtMoney(res.sumTo, payload.valTo);
         document.getElementById('calcResult').innerHTML =
-          '<div class="result">К выдаче: ' + fmtMoney(res.sumTo, payload.valTo) + ' ' + payload.valTo + '</div>' +
+          '<div class="result"><small>К выдаче</small><div class="big">' + fmtMoney(res.sumTo, payload.valTo) + ' ' + payload.valTo + '</div></div>' +
           (infoLine ? '<div style="text-align:center;color:#888;">' + infoLine + '</div>' : '') + dlvLine + rawLine;
       } else {
         lastCalc.sumFrom = res.sumFrom;
         document.getElementById('sumFrom').value = fmtMoney(res.sumFrom, payload.valFrom);
         document.getElementById('calcResult').innerHTML =
-          '<div class="result">К оплате: ' + fmtMoney(res.sumFrom, payload.valFrom) + ' ' + payload.valFrom + '</div>' + dlvLine +
+          '<div class="result"><small>К оплате</small><div class="big">' + fmtMoney(res.sumFrom, payload.valFrom) + ' ' + payload.valFrom + '</div></div>' + dlvLine +
           (infoLine ? '<div style="text-align:center;color:#888;">' + infoLine + '</div>' : '') + rawLine;
       }
 
@@ -5506,8 +5515,9 @@ function openPartnerModal(payload, res) {
   document.getElementById('pmBtnCash').style.display = noCash ? 'none' : '';
   var pmOther = gives ? payload.valTo : payload.valFrom;
   var pmOnlyUsdt = pmCur === 'EUR' && pmOther === 'USDT';
+  var pmOnlyVnd = pmCur === 'EUR' && pmOther === 'VND';
   document.getElementById('pmBtnVnd').style.display = pmOnlyUsdt ? 'none' : '';
-  document.getElementById('pmBtnUsdt').style.display = '';
+  document.getElementById('pmBtnUsdt').style.display = pmOnlyVnd ? 'none' : '';
   document.getElementById('pmHelp').innerHTML = isRub
     ? '<b>Почему показан этот экран.</b> Наличные рубли мы обязаны сразу продать партнёру (или купить у него), иначе в кассе не восполнится то, что мы отдали клиенту. Поэтому вариантов два: расчёт в VND нал или в USDT. Впишите курс партнёра: по нему считается наш доход по этой операции. Варианта «оставить в кассе» или «заполнить позже» для рублей нет.'
     : (pmOld
@@ -5522,6 +5532,7 @@ function openPartnerModal(payload, res) {
   document.getElementById('partnerModal').style.display = 'flex';
   var pmDef = noCash && last.choice === 'cash' ? 'VND нал' : (last.choice || 'VND нал');
   if (pmOnlyUsdt) pmDef = 'USDT';
+  if (pmOnlyVnd) pmDef = 'VND нал';
   pmPick(pmDef);
   if (last.rate) { document.getElementById('pmRate').value = last.rate; pmUpdateHint(); }
 }
@@ -5632,8 +5643,8 @@ function cityBtnsRender_() {
     var c = sel.options[i].value;
     if (!c || (v && c !== v)) continue;
     var on = c === v;
-    html += '<button type="button" onclick="cityPick(' + escHtml(JSON.stringify(c)) + ')" style="padding:14px 6px;font-size:17px;font-weight:700;border-radius:8px;cursor:pointer;' +
-      (on ? 'grid-column:1 / -1;background:#4a86e8;color:#fff;border:1px solid #4a86e8;' : 'background:#eef2fb;color:#2a4d8f;border:1px solid #c3d3f0;') + '">' +
+    html += '<button type="button" onclick="cityPick(' + escHtml(JSON.stringify(c)) + ')" style="padding:14px 6px;font-size:17px;font-weight:700;border-radius:14px;cursor:pointer;' +
+      (on ? 'grid-column:1 / -1;background:#2B3E2B;color:#fff;border:1px solid #2B3E2B;' : 'background:#fff;color:#2B3E2B;border:1.5px solid #DFD8EA;') + '">' +
       escHtml(c) + (on && !edCalc ? ' <span style="font-weight:400;font-size:13px;opacity:.85;">· сменить</span>' : '') + '</button>';
   }
   box.innerHTML = html;
