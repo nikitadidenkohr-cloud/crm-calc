@@ -4195,8 +4195,20 @@ function onlineCashProblem(calc) {
 var CITY_SELF_SETTLE = { 'Нячанг': 'Сухарев' };
 var DONGS_PARTNER_CLI = 'Партнер из своих', DONGS_OURS_CLI = 'Наши донги';
 var SELF_FROM_CLI = ['RUB', 'USDT', 'USD', 'EUR'];
+function selfMergeWhy_(calc) {
+  if (!calc || !calc.pairs) return '';
+  var ps = calc.pairs, f0 = ps[0].formTo || '';
+  for (var i = 0; i < ps.length; i++) {
+    var p = ps[i], n = 'строка ' + (i + 1) + ': ';
+    if (p.valTo !== 'VND') return n + 'клиент получает ' + p.valTo + ', а партнёр выдаёт только донги';
+    if ((p.formTo || '') !== f0) return n + 'донги ' + (p.formTo || '') + ', а в строке 1 — ' + f0 + '. Выдача должна быть в одной форме';
+    if (SELF_FROM_CLI.indexOf(p.valFrom) < 0) return n + p.valFrom + ' партнёр не принимает';
+    if ((p.valFrom === 'USD' || p.valFrom === 'EUR') && p.formFrom !== 'нал') return n + p.valFrom + ' безнал партнёр не принимает';
+  }
+  return '';
+}
 function selfMergePair_(calc) {
-  if (!calc || !calc.pairs || !calc.merge) return false;
+  if (!calc || !calc.pairs || calc.pairs.length < 2) return false;
   return calc.pairs.every(function (p) {
     return p.valTo === 'VND' && (p.formTo || '') === (calc.pairs[0].formTo || '') && SELF_FROM_CLI.indexOf(p.valFrom) >= 0 &&
       !((p.valFrom === 'USD' || p.valFrom === 'EUR') && p.formFrom !== 'нал');
@@ -4321,7 +4333,7 @@ function selfCollect_(calc) {
   calc.selfSettle = true;
   calc.dongsOwner = selfDongsOurs_() ? DONGS_OURS_CLI : DONGS_PARTNER_CLI;
   var who = '«' + calc.courier + '»';
-  if (calc.pairs && !selfMergePair_(calc)) return 'Операции партнёра ' + who + ' вносятся одной парой валют: сделайте обмены по отдельности. Несколько валют в одну выдачу донгов: рубли, USDT, наличные доллары и евро — в одну форму донгов';
+  if (calc.pairs && !selfMergePair_(calc)) return 'Партнёр ' + who + ': ' + (selfMergeWhy_(calc) || 'эту операцию внесите обменами по отдельности') + '. Несколько валют в одну выдачу донгов: рубли, USDT, наличные доллары и евро — в одну форму донгов';
   var need = selfNeed_(calc);
   if (need.rub) {
     var r = parseNum(document.getElementById('selfRub').value);
