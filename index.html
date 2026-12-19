@@ -2336,6 +2336,39 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   }
   #lockScreen button { width: 200px; }
   #lockError { color: #cc0000; margin-top: 10px; min-height: 20px; }
+  @font-face { font-family: Karla; src: url('fonts/karla-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+  @font-face { font-family: Karla; src: url('fonts/karla-latin-500-normal.woff2') format('woff2'); font-weight: 500; font-display: swap; }
+  @font-face { font-family: Karla; src: url('fonts/karla-latin-700-normal.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+  @font-face { font-family: Karla; src: url('fonts/karla-latin-800-normal.woff2') format('woff2'); font-weight: 800; font-display: swap; }
+  @font-face { font-family: Commissioner; src: url('fonts/commissioner-cyrillic-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+  @font-face { font-family: Commissioner; src: url('fonts/commissioner-cyrillic-500-normal.woff2') format('woff2'); font-weight: 500; font-display: swap; unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+  @font-face { font-family: Commissioner; src: url('fonts/commissioner-cyrillic-700-normal.woff2') format('woff2'); font-weight: 700; font-display: swap; unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+  @font-face { font-family: Commissioner; src: url('fonts/commissioner-cyrillic-800-normal.woff2') format('woff2'); font-weight: 800; font-display: swap; unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+  @font-face { font-family: Commissioner; src: url('fonts/commissioner-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+  @font-face { font-family: Commissioner; src: url('fonts/commissioner-latin-700-normal.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+  :root { --bg: #EFEAF5; --card: #FFFFFF; --ink: #2B3E2B; --muted: #6E7A6E; --faint: #95989E; --line: #DFD8EA; --lav: #B5B3DA; --lav-soft: #ECE4F3; --lime: #A5BB1A; --lime-soft: #EEF3CF; --red: #E63A26; --red-soft: #FBE4E0; --orange: #FA682F; --orange-soft: #FEE9DC; --r: 20px; --r-s: 12px; --shadow: 0 6px 24px rgba(43,62,43,.10); --shadow-up: 0 -4px 20px rgba(43,62,43,.08); }
+  body { font-family: Karla, Commissioner, system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+  h2 { font-size: 19px; font-weight: 800; }
+  textarea { font-family: Karla, Commissioner, system-ui, sans-serif; }
+  .card { border: 1px solid var(--line); border-radius: var(--r); box-shadow: none; }
+  .card h3 { font-size: 13px; font-weight: 700; color: var(--muted); }
+  label { color: var(--muted); font-weight: 700; }
+  select, textarea, input[type=number], input[type=text] { border: 1.5px solid var(--line); border-radius: var(--r-s); color: var(--ink); }
+  select:focus, textarea:focus, input[type=number]:focus, input[type=text]:focus { outline: none; border-color: var(--lime); }
+  button { border-radius: 16px; font-weight: 800; }
+  .btn-calc { background: var(--lime); color: var(--ink); }
+  .btn-confirm { background: var(--ink); color: #fff; }
+  .tab { background: var(--lav-soft); color: var(--muted); border-bottom: 1px solid var(--bg); }
+  .tab.active { background: var(--ink); color: #fff; }
+  .result { color: var(--ink); background: var(--lime); border-radius: 16px; font-variant-numeric: tabular-nums; }
+  .error { color: var(--red); }
+  .cal-grid button.sel { background: var(--ink); }
+  .cal-grid button.today { border-color: var(--ink); }
+  #partnerModal, #ouModal, #wrModal, #roModal, #bdModal, #bdRubModal { background: rgba(43,62,43,.5); }
+  #partnerModal .pm-card, #ouModal .pm-card, #wrModal .pm-card, #roModal .pm-card, #bdModal .pm-card, #bdRubModal .pm-card { border-radius: var(--r); }
+  .pm-seg button.on { background: var(--lime-soft); color: var(--ink); border-color: var(--lime); }
+  #lockScreen { background: var(--bg); }
+  #lockScreen input { border-color: var(--line); }
 </style>
 </head>
 <body>
@@ -4080,6 +4113,12 @@ function mcAdd(side) {
   d.innerHTML = mcRowHtml(side, i);
   document.getElementById('mc' + side).appendChild(d);
   mcExtraReset();
+  if (side === 'To') {
+    var v1 = document.getElementById('valTo'), f1 = document.getElementById('formTo');
+    var vi = document.getElementById('valTo' + i), fi = document.getElementById('formTo' + i);
+    if (v1 && vi) vi.value = v1.value;
+    if (f1 && fi) { fi.setAttribute('data-cur', v1 ? v1.value : ''); fi.value = f1.value; }
+  }
   mcCurrency(side, i);
   mcSync();
   bdSyncLabels();
@@ -4200,7 +4239,7 @@ function selfMergeWhy_(calc) {
   var ps = calc.pairs, f0 = ps[0].formTo || '';
   for (var i = 0; i < ps.length; i++) {
     var p = ps[i], n = 'строка ' + (i + 1) + ': ';
-    if (p.valTo !== 'VND') return n + 'клиент получает ' + p.valTo + ', а партнёр выдаёт только донги';
+    if (p.valTo !== 'VND') return n + 'в «Клиент получает» стоит ' + p.valTo + ', а партнёр выдаёт только донги' + (calc.merge ? '' : '. Если клиент получает одну сумму донгов — уберите лишнюю строку «Клиент получает» кнопкой «− убрать»: валюты клиента сложатся в одну выдачу');
     if ((p.formTo || '') !== f0) return n + 'донги ' + (p.formTo || '') + ', а в строке 1 — ' + f0 + '. Выдача должна быть в одной форме';
     if (SELF_FROM_CLI.indexOf(p.valFrom) < 0) return n + p.valFrom + ' партнёр не принимает';
     if ((p.valFrom === 'USD' || p.valFrom === 'EUR') && p.formFrom !== 'нал') return n + p.valFrom + ' безнал партнёр не принимает';
@@ -4417,6 +4456,8 @@ function mcBuild() {
   for (i = 1; i <= mcN.To; i++) to.push(mcField('To', i));
   var pairs = [], split = false, merge = false, bd = bdActive();
   var totalTo = '', dayRecalc = false;
+  var sameOut = to.length > 1 && to.every(function (t) { return t.val === to[0].val && t.form === to[0].form; });
+  if (from.length > 1 && from.length === to.length && sameOut && !bd) to = [to[0]];
   if (from.length > 1 && to.length === 1) {
     merge = true;
     if (bd) {
@@ -4848,9 +4889,9 @@ function mcApply(b, res) {
   }
   html += res.merge
     ? '<div style="text-align:center;color:#888;margin-top:6px;">Строк в реестре: ' + res.rows.length + ' — по одной на каждую валюту клиента</div>'
-    : '<div style="text-align:center;color:#888;margin-top:6px;">Всего от клиента: ' +
-          fmtMoney(res.totalFrom, b.pairs[0].valFrom) + ' ' + b.pairs[0].valFrom +
-          ' · строк в реестре: ' + res.rows.length + '</div>';
+    : '<div style="text-align:center;color:#888;margin-top:6px;">' + (b.pairs.every(function (q) { return q.valFrom === b.pairs[0].valFrom; })
+          ? 'Всего от клиента: ' + fmtMoney(res.totalFrom, b.pairs[0].valFrom) + ' ' + b.pairs[0].valFrom + ' · ' : '') +
+          'строк в реестре: ' + res.rows.length + '</div>';
   html += '<div id="mcRowsInfo" style="margin-top:8px;display:none;"></div>';
   document.getElementById('calcResult').innerHTML = html;
 
