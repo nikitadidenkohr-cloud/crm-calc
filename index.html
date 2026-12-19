@@ -615,12 +615,77 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       '<button type="button" class="btn-calc" id="crmDlSendBtn" onclick="crmDeals.send()">Отправить клиенту</button>' +
       '<div id="crmDlSendMsg" style="margin-top:4px;"></div>' +
       '<div class="help" style="margin-top:4px;">Уйдёт от имени аккаунта обменника. Если клиент молчал больше суток, бот отправить не сможет — тогда ответьте из самого аккаунта.</div></div>' +
-      '<div class="card"><h3 style="margin:0 0 6px;">Заявка в канал</h3>' +
+      '<div class="card"><h3 style="margin:0 0 6px;">Заявка</h3>' +
       '<div id="crmDlOffer"><button type="button" class="btn-calc" onclick="crmDeals.offer()">Открыть заявку</button>' +
-      '<div class="help" style="margin-top:4px;">Текст по стандарту собирается из опроса. Порядок: отправить клиенту → дождаться «Да, согласен» → в канал.</div></div></div>' +
+      '<div class="help" style="margin-top:4px;">Поля собираются из опроса. Отправьте клиенту на подтверждение — номер выдастся сам, согласие бот поймает сам.</div></div></div>' +
       (hist ? '<div class="card"><h3 style="margin:0 0 6px;">История статусов</h3>' + hist + '</div>' : '');
     var ch = opsEl('crmDlChat');
     if (ch) ch.scrollTop = ch.scrollHeight;
+  }
+  var dlOfferTimer = null;
+  var DL_OFFER_STATE = { '': 'ещё не отправлялась', sent: '⏳ ждёт подтверждения клиента', agreed: '✅ согласована' };
+  function dlOfferNote(t, bad) {
+    var m = opsEl('crmDlOfferMsg');
+    if (m) { m.style.color = bad ? '#c62828' : '#2e7d32'; m.textContent = t || ''; }
+  }
+  function dlOfferReload(t, bad) {
+    window.crmDeals.offer();
+    setTimeout(function () { dlOfferNote(t, bad); }, 600);
+  }
+  function dlOfferFields() {
+    var v = function (id) { var el = opsEl(id); return el ? String(el.value || '') : ''; };
+    var rs = v('crmOfReq'), req = { kind: '' };
+    if (rs === 'qr' || rs === 'card') req = { kind: rs };
+    else if (rs.indexOf(':') > 0) req = { kind: rs.split(':')[0], id: rs.split(':')[1] };
+    return { give: v('crmOfGive'), get: v('crmOfGet'), address: v('crmOfAddr'), time: v('crmOfTime'), req: req };
+  }
+  function dlOfferInput(id, label, val, ph, area) {
+    var st = 'width:100%;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:8px;font:inherit;';
+    return '<label style="margin-top:6px;">' + label + '</label>' + (area
+      ? '<textarea id="' + id + '" rows="2" placeholder="' + opsEsc(ph || '') + '" oninput="crmDeals.offerInput()" style="' + st + 'resize:vertical;">' + opsEsc(val || '') + '</textarea>'
+      : '<input type="text" id="' + id + '" value="' + opsEsc(val || '') + '" placeholder="' + opsEsc(ph || '') + '" oninput="crmDeals.offerInput()" style="' + st + '">');
+  }
+  function dlOfferRender() {
+    var st = dlOfferState, box = opsEl('crmDlOffer');
+    if (!st || !box) return;
+    var f = st.fields || {}, rq = f.req || {};
+    var chTitle = '';
+    (st.chats || []).forEach(function (c) { if (String(c.chat_id) === String(st.chat_id)) chTitle = c.title; });
+    var h = '<div style="font-size:13px;"><span style="color:#777;">Номер:</span> <b>' + opsEsc(st.offer_num || 'выдаётся при отправке') + '</b>' +
+      (st.offer_version ? ' · версия ' + opsEsc(st.offer_version) : '') + ' · ' + opsEsc(DL_OFFER_STATE[st.offer_state || ''] || st.offer_state) + '</div>' +
+      '<div style="font-size:13px;"><span style="color:#777;">Канал:</span> ' +
+      (st.chat_id ? opsEsc(chTitle || st.chat_id) + (st.autopost ? ' · уходит сама при отправке клиенту' : ' · отправляется кнопкой') : '<span style="color:#c62828;">не настроен (Кабинет → Заявки и реквизиты)</span>') +
+      (st.offer_post_msg ? ' · <span style="color:#2e7d32;">пост в канале есть</span>' : '') + '</div>';
+    if (st.pay_network) h += '<div style="font-size:13px;"><span style="color:#777;">Сеть клиента:</span> ' + opsEsc(st.pay_network) + '</div>';
+    if (st.confirm_text && st.offer_state === 'sent') h += '<div style="font-size:13px;"><span style="color:#777;">Ответ клиента после заявки:</span> «' + opsEsc(String(st.confirm_text).slice(0, 80)) + '»</div>';
+    if (st.hold) {
+      h += '<div style="border:1px solid #ef9a9a;background:#ffebee;color:#b71c1c;border-radius:8px;padding:8px 10px;margin:8px 0;font-size:13px;">🛡 <b>Клиент на проверке</b> (' +
+        (st.flagged ? 'LOLS' : 'отмечен подозрительным') + '). Заявку, реквизиты и QR не отправляем, пока не отметите «Проверен».' +
+        '<button type="button" class="btn-calc" style="margin-top:6px;" onclick="crmDeals.offerVerify()">Проверен</button></div>';
+    }
+    var sel = rq.kind === 'qr' || rq.kind === 'card' ? rq.kind : (rq.kind ? rq.kind + ':' + rq.id : '');
+    var opts = [['', '— нет (наличные)'], ['qr', 'QR'], ['card', 'СБП / номер карты']].concat((st.requisites || []).map(function (r) {
+      return [r.kind + ':' + r.id, (r.kind === 'wallet' ? r.network + ' · ' : 'UID Bybit · ') + r.value];
+    }));
+    h += dlOfferInput('crmOfGive', 'Клиент отдаёт', f.give, 'например 500 $') +
+      dlOfferInput('crmOfGet', 'Клиент получает', f.get, 'сумма из калькулятора, например 478,3027 USDT') +
+      (st.kind === 'courier' ? dlOfferInput('crmOfAddr', 'Адрес', f.address, 'ссылка на карту или адрес', true) : '') +
+      dlOfferInput('crmOfTime', 'Время (необязательно)', f.time, 'например 16.00') +
+      '<label style="margin-top:6px;">Наши реквизиты для перевода</label><select id="crmOfReq" onchange="crmDeals.offerInput()">' + opts.map(function (o) {
+        return '<option value="' + opsEsc(o[0]) + '"' + (o[0] === sel ? ' selected' : '') + '>' + opsEsc(o[1]) + '</option>';
+      }).join('') + '</select>' +
+      '<div style="font-size:12px;color:#777;margin-top:8px;">Клиент увидит:</div>' +
+      '<pre id="crmOfPrev" style="white-space:pre-wrap;word-break:break-word;background:#f5f5f5;border-radius:8px;padding:8px;font:inherit;font-size:13px;margin:2px 0 0;">' + opsEsc(st.preview || '') + '</pre>' +
+      '<div id="crmOfMiss" style="font-size:12px;color:#c62828;">' + ((st.missing && st.missing.length) ? 'Не заполнено: ' + opsEsc(st.missing.join(', ')) : '') + '</div>' +
+      '<button type="button" class="btn-calc" id="crmDlOfferSend" onclick="crmDeals.offerSend()"' + (st.hold ? ' disabled' : '') + '>' +
+      (st.offer_state ? 'Отправить новую версию клиенту' : 'Отправить клиенту на подтверждение') + '</button>' +
+      (st.offer_num && st.chat_id ? '<button type="button" class="btn-calc" id="crmDlOfferPost" onclick="crmDeals.offerPost(false)" style="background:#1565c0;">' +
+        (st.offer_post_msg ? 'В канал ещё раз' : 'В канал ' + opsEsc(st.offer_num)) + '</button>' : '') +
+      (st.offer_state === 'sent' ? '<button type="button" class="btn-calc" onclick="crmDeals.offerAgree()" style="background:#2e7d32;">Клиент согласен (отметить вручную)</button>' : '') +
+      '<div id="crmDlOfferMsg" style="margin-top:4px;"></div>' +
+      (st.hold ? '' : '<button type="button" style="width:auto;margin:8px 0 0;padding:6px 12px;background:#eee;color:#b71c1c;" onclick="crmDeals.offerSuspicious()">Отметить клиента подозрительным</button>') +
+      '<div class="help" style="margin-top:4px;">Номер заявки — это номер операции в реестре, его потом вписывают в калькулятор. Согласие клиента («да», «ок», «принимаю»…) бот ловит сам. Если меняете заявку — отправьте новую версию: старая у клиента удалится, в канале пост обновится и ниже появится, что изменилось.</div>';
+    box.innerHTML = h;
   }
   window.crmDeals = {
     load: function () {
@@ -700,62 +765,77 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       crmFetch('/crm/offer', { id: dlDealId }, 'POST', function (st) {
         if (st && st.error) { box.innerHTML = '<div class="help">' + opsEsc(st.error) + '</div>'; return; }
         dlOfferState = st;
-        var chTitle = '';
-        (st.chats || []).forEach(function (c) { if (String(c.chat_id) === String(st.chat_id)) chTitle = c.title; });
-        var lines = '';
-        lines += '<div style="font-size:13px;"><span style="color:#777;">Канал:</span> ' +
-          (st.chat_id ? opsEsc(chTitle || st.chat_id) : '<span style="color:#c62828;">не настроен (Кабинет → Каналы заявок)</span>') +
-          ' · <span style="color:#777;">шапка:</span> ' + opsEsc(st.head_number || '—') + (st.username ? ' @' + opsEsc(st.username) : '') + '</div>';
-        if (st.offer_sent_at) lines += '<div style="font-size:13px;color:#2e7d32;">Условия отправлены клиенту</div>';
-        if (st.confirm_text) lines += '<div style="font-size:13px;"><span style="color:#777;">Ответ клиента после условий:</span> «' + opsEsc(String(st.confirm_text).slice(0, 80)) + '»</div>';
-        if (st.offer_posted_at) lines += '<div style="font-size:13px;color:#2e7d32;">Уже уходила в канал: ' + opsEsc(st.offer_number || '') + '</div>';
-        box.innerHTML = lines +
-          '<textarea id="crmDlOfferText" rows="8" style="width:100%;box-sizing:border-box;margin-top:8px;padding:8px;border:1px solid #ccc;border-radius:8px;font:inherit;resize:vertical;">' + opsEsc(st.draft || '') + '</textarea>' +
-          '<button type="button" class="btn-calc" id="crmDlOfferSend" onclick="crmDeals.offerSend()">Отправить клиенту на подтверждение</button>' +
-          '<button type="button" class="btn-calc" id="crmDlOfferPost" onclick="crmDeals.offerPost(false, false)" style="background:#1565c0;">В канал ' + opsEsc(st.head_number || '') + '</button>' +
-          '<div id="crmDlOfferMsg" style="margin-top:4px;"></div>' +
-          '<div class="help" style="margin-top:4px;">В канал уходит ровно тот текст, который подтвердил клиент: сначала шапка отдельным сообщением, затем условия. Если после «Да» что-то поменялось — отправьте условия клиенту заново.</div>';
+        dlOfferRender();
       }, function (e) { box.innerHTML = '<div class="help">Не получилось: ' + opsEsc(String((e && e.message) || e)) + '</div>'; });
     },
-    offerSend: function () {
-      var ta = opsEl('crmDlOfferText'), m = opsEl('crmDlOfferMsg'), btn = opsEl('crmDlOfferSend');
-      if (!ta || !dlDealId) return;
-      function note(t, bad) { if (m) { m.style.color = bad ? '#c62828' : '#2e7d32'; m.textContent = t || ''; } }
-      var text = String(ta.value || '').trim();
-      if (!text) { note('Текст заявки пуст', true); return; }
-      if (btn) btn.disabled = true;
-      note('Отправляю клиенту…');
-      crmFetch('/crm/offer/send', { id: dlDealId, text: text }, 'POST', function (res) {
-        if (btn) btn.disabled = false;
-        if (res && res.error) { note(res.error, true); return; }
-        note(res && res.warn ? res.warn : 'Условия ушли клиенту. Ждём «Да, согласен»', !!(res && res.warn));
-        window.crmDeals.offer();
-      }, function (e) { if (btn) btn.disabled = false; note('Не отправилось: ' + String((e && e.message) || e), true); });
+    offerInput: function () {
+      if (dlOfferTimer) clearTimeout(dlOfferTimer);
+      dlOfferTimer = setTimeout(function () {
+        if (!dlDealId || !dlOfferState) return;
+        crmFetch('/crm/offer/preview', { id: dlDealId, fields: dlOfferFields() }, 'POST', function (r) {
+          var pv = opsEl('crmOfPrev');
+          if (!pv || !r || r.error) return;
+          pv.textContent = r.preview || '';
+          var miss = opsEl('crmOfMiss');
+          if (miss) miss.textContent = (r.missing && r.missing.length) ? 'Не заполнено: ' + r.missing.join(', ') : '';
+        }, function () {});
+      }, 350);
     },
-    offerPost: function (confirmed, again) {
-      var m = opsEl('crmDlOfferMsg'), btn = opsEl('crmDlOfferPost');
-      if (!dlDealId) return;
-      function note(t, bad) { if (m) { m.style.color = bad ? '#c62828' : '#2e7d32'; m.textContent = t || ''; } }
-      var ta = opsEl('crmDlOfferText');
-      if (ta && dlOfferState && String(ta.value || '').trim() !== String(dlOfferState.offer_text || '').trim() && !confirmed) {
-        note('Текст в окне отличается от отправленного клиенту. В канал уйдёт подтверждённый текст; если меняли условия — сначала «Отправить клиенту»', true);
-      }
+    offerSend: function () {
+      var btn = opsEl('crmDlOfferSend');
+      if (!dlDealId || !dlOfferState) return;
+      if (dlOfferState.offer_state && !window.confirm('Заявка ' + (dlOfferState.offer_num || '') + ' уже у клиента. Отправить новую версию? Старая у клиента удалится, клиенту нужно будет подтвердить заново.')) return;
       if (btn) btn.disabled = true;
-      note('Отправляю в канал…');
-      crmFetch('/crm/offer/post', { id: dlDealId, confirm: !!confirmed, again: !!again }, 'POST', function (res) {
+      dlOfferNote('Отправляю клиенту…');
+      crmFetch('/crm/offer/send', { id: dlDealId, fields: dlOfferFields() }, 'POST', function (res) {
         if (btn) btn.disabled = false;
-        if (res && res.needConfirm) {
-          if (window.confirm(res.warn)) { window.crmDeals.offerPost(true, again); } else { note('Отменено', true); }
-          return;
-        }
+        if (res && res.error) { dlOfferNote(res.error, true); return; }
+        var t = 'Заявка ' + (res.num || '') + ' ушла клиенту' + (res.posted ? ' и в канал' : '') + '. Ждём подтверждения';
+        if (res.note) t += '. ' + res.note;
+        if (res.warn) t += '. ' + res.warn;
+        dlOfferNote(t, !!res.warn);
+        dlOfferReload(t, !!res.warn);
+      }, function (e) { if (btn) btn.disabled = false; dlOfferNote('Не отправилось: ' + String((e && e.message) || e), true); });
+    },
+    offerPost: function (again) {
+      var btn = opsEl('crmDlOfferPost');
+      if (!dlDealId) return;
+      if (btn) btn.disabled = true;
+      dlOfferNote('Отправляю в канал…');
+      crmFetch('/crm/offer/post', { id: dlDealId, again: !!again }, 'POST', function (res) {
+        if (btn) btn.disabled = false;
         if (res && res.needAgain) {
-          if (window.confirm(res.warn)) { window.crmDeals.offerPost(confirmed || true, true); } else { note('Отменено', true); }
+          if (window.confirm(res.warn)) { window.crmDeals.offerPost(true); } else { dlOfferNote('Отменено', true); }
           return;
         }
-        if (res && res.error) { note(res.error, true); return; }
-        note('Заявка ушла в канал ' + ((res && res.number) || ''));
-        window.crmDeals.offer();
-      }, function (e) { if (btn) btn.disabled = false; note('Не отправилось: ' + String((e && e.message) || e), true); });
+        if (res && res.error) { dlOfferNote(res.error, true); return; }
+        dlOfferReload('Заявка ' + ((res && res.number) || '') + ' ушла в канал');
+      }, function (e) { if (btn) btn.disabled = false; dlOfferNote('Не отправилось: ' + String((e && e.message) || e), true); });
+    },
+    offerAgree: function () {
+      if (!dlDealId) return;
+      if (!window.confirm('Отметить, что клиент согласен с заявкой? Пост в канале станет «согласована», сделка перейдёт дальше по воронке.')) return;
+      dlOfferNote('Отмечаю…');
+      crmFetch('/crm/offer/agree', { id: dlDealId }, 'POST', function (res) {
+        if (res && res.error) { dlOfferNote(res.error, true); return; }
+        dlOfferReload('Заявка ' + (res.num || '') + ' согласована' + (res.status ? ' · статус «' + res.status + '»' : '') + (res.warn ? '. ' + res.warn : ''), !!res.warn);
+      }, function (e) { dlOfferNote('Не получилось: ' + String((e && e.message) || e), true); });
+    },
+    offerVerify: function () {
+      if (!dlOfferState) return;
+      if (!window.confirm('Клиент прошёл проверку? После отметки можно отправлять заявку и реквизиты.')) return;
+      crmFetch('/crm/verify', { clientId: dlOfferState.client_id, on: true }, 'POST', function (res) {
+        if (res && res.error) { dlOfferNote(res.error, true); return; }
+        dlOfferReload('Клиент отмечен проверенным');
+      }, function (e) { dlOfferNote('Не получилось: ' + String((e && e.message) || e), true); });
+    },
+    offerSuspicious: function () {
+      if (!dlOfferState) return;
+      if (!window.confirm('Отметить клиента подозрительным? Заявка, реквизиты и QR перестанут отправляться, пока не отметите «Проверен». Если опрос уже закончен, клиенту уйдёт текст выборочной проверки.')) return;
+      crmFetch('/crm/client/suspicious', { clientId: dlOfferState.client_id, on: true }, 'POST', function (res) {
+        if (res && res.error) { dlOfferNote(res.error, true); return; }
+        dlOfferReload('Клиент отмечен подозрительным' + (res.introSent ? ', текст проверки ушёл' : '') + (res.warn ? '. ' + res.warn : ''), !!res.warn);
+      }, function (e) { dlOfferNote('Не получилось: ' + String((e && e.message) || e), true); });
     },
     send: function () {
       var ta = opsEl('crmDlReply'), m = opsEl('crmDlSendMsg'), btn = opsEl('crmDlSendBtn');
@@ -795,8 +875,9 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     ['manager_called', 'Нажал «Позвать менеджера»', ''],
     ['currency_other', 'Выбрал «моей валюты нет в списке»', ''],
     ['giveup', 'Опрос прекращён — ответ не разобрали', ''],
-    ['offer_courier', 'Шаблон заявки — курьерская', 'поля в фигурных скобках подставляются из опроса'],
-    ['offer_online', 'Шаблон заявки — онлайн и банкомат', 'поля в фигурных скобках подставляются из опроса'],
+    ['q_network', 'Вопрос: сеть USDT', 'если клиент отдаёт USDT; кнопки сетей — из «Заявки и реквизиты»'],
+    ['offer', 'Шаблон заявки', 'поля: {отдаёте} {получаете} {адрес} {время} {реквизиты}; строка с пустым адресом, временем или реквизитами не выводится'],
+    ['verify_intro', 'Выборочная проверка', 'уходит после опроса клиенту из LOLS или отмеченному подозрительным'],
     ['returning', 'Старое приветствие повторного', 'после обновления бота не используется']
   ];
   function rpMsg(key, text, bad) { var m = opsEl('crmRpMsg_' + key); if (m) { m.style.color = bad ? '#c62828' : '#2e7d32'; m.textContent = text || ''; } }
@@ -1017,51 +1098,100 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   };
   var clClient = null;
   var clFlash = null;
-  var CH_PANEL = '<div class="card"><h3>Каналы заявок</h3>' +
-    '<div class="help">Куда бот отправляет согласованные заявки. Чтобы чат появился в списке, добавьте бота в канал и напишите там любое сообщение с упоминанием бота, например /here@crm_iznutri_bot.</div>' +
+  var CH_PANEL = '<div class="card"><h3>Заявки и реквизиты</h3>' +
+    '<div class="help">Куда бот отправляет заявки, наши реквизиты для перевода и слова, по которым бот понимает согласие клиента. Чтобы чат появился в списке, добавьте бота в канал и напишите там /here@crm_iznutri_bot.</div>' +
     '<div id="crmChBody"><div class="help">Загружаю…</div></div></div>';
   var CH_SLOTS = [['courier_dn', 'Курьерский Дананг'], ['courier_nt', 'Курьерский Нячанг (партнёр)'], ['online', 'Онлайн и банкомат']];
+  var chSet = null;
+  function chNote(id, t, bad) { var m = opsEl(id); if (m) { m.style.color = bad ? '#c62828' : '#2e7d32'; m.textContent = t || ''; } }
   window.crmChannels = {
     load: function () {
       var box = opsEl('crmChBody');
       if (!box) return;
       crmFetch('/access/offer/channels', {}, 'POST', function (r) {
         if (r && r.error) { box.innerHTML = '<div class="help">' + opsEsc(r.error) + '</div>'; return; }
-        var chats = r.chats || [], chans = r.channels || {}, counters = r.counters || {};
-        function sel(slot) {
-          var cur = chans[slot] ? String(chans[slot]) : '';
-          return '<select id="crmCh_' + slot + '"><option value="">— не выбран —</option>' + chats.map(function (c) {
-            return '<option value="' + opsEsc(c.chat_id) + '"' + (String(c.chat_id) === cur ? ' selected' : '') + '>' +
-              opsEsc(c.title || c.chat_id) + (c.member ? '' : ' (бот удалён)') + '</option>';
-          }).join('') + '</select>';
-        }
-        box.innerHTML = CH_SLOTS.map(function (x) {
-          var extra = x[0] === 'online' ? '' :
-            '<input id="crmChN_' + x[0] + '" type="number" placeholder="последний № в канале" style="width:100%;box-sizing:border-box;margin-top:4px;padding:8px;border:1px solid #ccc;border-radius:8px;" value="' +
-            (chans[x[0]] && counters[String(chans[x[0]])] !== undefined ? opsEsc(counters[String(chans[x[0]])]) : '') + '">';
-          return '<div style="margin-top:8px;"><div style="font-size:13px;color:#555;">' + x[1] + '</div>' + sel(x[0]) + extra + '</div>';
-        }).join('') +
-          '<div class="help" style="margin-top:4px;">«Последний № в канале» — номер последней заявки, которая уже там лежит: следующая получит номер на 1 больше. У онлайн-заявок номер — номер сделки, счётчик не нужен.</div>' +
-          '<button type="button" class="btn-calc" onclick="crmChannels.save()">Сохранить</button>' +
-          '<div id="crmChMsg" style="margin-top:4px;"></div>';
+        crmFetch('/access/offer/settings', {}, 'POST', function (s) {
+          if (s && s.error) { box.innerHTML = '<div class="help">' + opsEsc(s.error) + '</div>'; return; }
+          chSet = s;
+          var chats = r.chats || [], chans = r.channels || {}, auto = s.autopost || {};
+          var inp = 'width:100%;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:8px;font:inherit;';
+          function sel(slot) {
+            var cur = chans[slot] ? String(chans[slot]) : '';
+            return '<select id="crmCh_' + slot + '"><option value="">— не выбран —</option>' + chats.map(function (c) {
+              return '<option value="' + opsEsc(c.chat_id) + '"' + (String(c.chat_id) === cur ? ' selected' : '') + '>' +
+                opsEsc(c.title || c.chat_id) + (c.member ? '' : ' (бот удалён)') + '</option>';
+            }).join('') + '</select>';
+          }
+          var nets = (s.networks || []).map(String);
+          var reqs = (s.requisites || []).map(function (q) {
+            return '<div style="display:flex;gap:6px;align-items:center;margin-top:4px;font-size:13px;' + (q.active ? '' : 'opacity:.55;') + '">' +
+              '<span style="flex:1;word-break:break-all;">' + (q.kind === 'wallet' ? opsEsc(q.network) + ' · ' : 'UID Bybit · ') + opsEsc(q.value) + '</span>' +
+              '<button type="button" style="width:auto;margin:0;padding:4px 10px;background:#eee;color:#333;" onclick="crmChannels.reqToggle(\'' + opsEsc(q.id) + '\',' + (q.active ? 'false' : 'true') + ')">' + (q.active ? 'Выключить' : 'Включить') + '</button></div>';
+          }).join('');
+          box.innerHTML = '<h3 style="margin:10px 0 4px;">Каналы</h3>' + CH_SLOTS.map(function (x) {
+            return '<div style="margin-top:8px;"><div style="font-size:13px;color:#555;">' + x[1] + '</div>' + sel(x[0]) +
+              '<label style="font-weight:normal;font-size:13px;"><input type="checkbox" id="crmChA_' + x[0] + '"' + (auto[x[0]] ? ' checked' : '') + '> уходит в канал сама, когда заявка отправлена клиенту</label></div>';
+          }).join('') +
+            '<div class="help" style="margin-top:4px;">Номер заявки = номер операции в реестре (Дананг 01-…, онлайн 11-…, Нячанг 02-…, онлайн Нячанг 21-…), выдаётся при отправке клиенту. Без галочки — в канал кнопкой из карточки.</div>' +
+            '<h3 style="margin:14px 0 4px;">Сети USDT</h3>' +
+            '<input type="text" id="crmChNets" value="' + opsEsc(nets.join(', ')) + '" style="' + inp + '">' +
+            '<div class="help">Через запятую. Бот показывает их кнопками, когда клиент отдаёт USDT.</div>' +
+            '<h3 style="margin:14px 0 4px;">Слова согласия</h3>' +
+            '<textarea id="crmChWords" rows="3" style="' + inp + 'resize:vertical;">' + opsEsc((s.consent || []).join(', ')) + '</textarea>' +
+            '<div class="help">Через запятую. Короткий ответ клиента только из этих слов («да, согласен», «окей», «👍») — согласие. Если есть другие слова («да, но позже») — бот не согласует сам, а спросит операторов.</div>' +
+            '<button type="button" class="btn-calc" onclick="crmChannels.save()">Сохранить</button>' +
+            '<div id="crmChMsg" style="margin-top:4px;"></div>' +
+            '<h3 style="margin:14px 0 4px;">Наши реквизиты</h3>' + (reqs || '<div class="help">Пока нет ни одного</div>') +
+            '<div style="margin-top:8px;font-size:13px;color:#555;">Добавить</div>' +
+            '<select id="crmReqKind" onchange="crmChannels.kindPick()"><option value="wallet">Кошелёк</option><option value="uid">UID Bybit</option></select>' +
+            '<select id="crmReqNet">' + nets.map(function (n) { return '<option value="' + opsEsc(n) + '">' + opsEsc(n) + '</option>'; }).join('') + '</select>' +
+            '<input type="text" id="crmReqVal" placeholder="адрес кошелька или UID" style="' + inp + 'margin-top:4px;">' +
+            '<button type="button" class="btn-calc" onclick="crmChannels.reqAdd()">Добавить реквизит</button>' +
+            '<div id="crmReqMsg" style="margin-top:4px;"></div>' +
+            '<div class="help">QR и «СБП / номер карты» выбираются в заявке без настройки: сами реквизиты выдаются в личке.</div>';
+        }, function (e) { box.innerHTML = '<div class="help">Не получилось: ' + opsEsc(String((e && e.message) || e)) + '</div>'; });
       }, function (e) { box.innerHTML = '<div class="help">Не получилось: ' + opsEsc(String((e && e.message) || e)) + '</div>'; });
     },
+    kindPick: function () {
+      var k = opsEl('crmReqKind'), n = opsEl('crmReqNet');
+      if (k && n) n.style.display = k.value === 'wallet' ? '' : 'none';
+    },
     save: function () {
-      var m = opsEl('crmChMsg');
-      function note(t, bad) { if (m) { m.style.color = bad ? '#c62828' : '#2e7d32'; m.textContent = t || ''; } }
-      var channels = {}, counters = {};
+      var channels = {}, autopost = {};
       CH_SLOTS.forEach(function (x) {
-        var el = opsEl('crmCh_' + x[0]);
+        var el = opsEl('crmCh_' + x[0]), a = opsEl('crmChA_' + x[0]);
         channels[x[0]] = el ? el.value : '';
-        var n = opsEl('crmChN_' + x[0]);
-        if (n && el && el.value && String(n.value || '').trim() !== '') counters[el.value] = String(n.value).trim();
+        autopost[x[0]] = !!(a && a.checked);
       });
-      note('Сохраняю…');
-      crmFetch('/access/offer/channels/save', { channels: channels, counters: counters }, 'POST', function (r) {
-        if (r && r.error) { note(r.error, true); return; }
-        note('Сохранено');
+      var split = function (id) { var el = opsEl(id); return String((el && el.value) || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean); };
+      var networks = split('crmChNets'), consent = split('crmChWords');
+      if (!networks.length) { chNote('crmChMsg', 'Нужна хотя бы одна сеть', true); return; }
+      if (!consent.length) { chNote('crmChMsg', 'Нужно хотя бы одно слово согласия', true); return; }
+      chNote('crmChMsg', 'Сохраняю…');
+      crmFetch('/access/offer/channels/save', { channels: channels }, 'POST', function (r) {
+        if (r && r.error) { chNote('crmChMsg', r.error, true); return; }
+        crmFetch('/access/offer/settings/save', { networks: networks, consent: consent, autopost: autopost }, 'POST', function (r2) {
+          if (r2 && r2.error) { chNote('crmChMsg', r2.error, true); return; }
+          window.crmChannels.load();
+          setTimeout(function () { chNote('crmChMsg', 'Сохранено'); }, 600);
+        }, function (e) { chNote('crmChMsg', 'Не получилось: ' + String((e && e.message) || e), true); });
+      }, function (e) { chNote('crmChMsg', 'Не получилось: ' + String((e && e.message) || e), true); });
+    },
+    reqAdd: function () {
+      var k = opsEl('crmReqKind'), n = opsEl('crmReqNet'), v = opsEl('crmReqVal');
+      var body = { kind: k ? k.value : 'wallet', network: n ? n.value : '', value: v ? String(v.value || '').trim() : '' };
+      if (!body.value) { chNote('crmReqMsg', 'Впишите адрес или UID', true); return; }
+      chNote('crmReqMsg', 'Сохраняю…');
+      crmFetch('/access/offer/requisite/save', body, 'POST', function (r) {
+        if (r && r.error) { chNote('crmReqMsg', r.error, true); return; }
         window.crmChannels.load();
-      }, function (e) { note('Не получилось: ' + String((e && e.message) || e), true); });
+      }, function (e) { chNote('crmReqMsg', 'Не получилось: ' + String((e && e.message) || e), true); });
+    },
+    reqToggle: function (id, on) {
+      crmFetch('/access/offer/requisite/save', { id: id, active: !!on }, 'POST', function (r) {
+        if (r && r.error) { chNote('crmReqMsg', r.error, true); return; }
+        window.crmChannels.load();
+      }, function (e) { chNote('crmReqMsg', 'Не получилось: ' + String((e && e.message) || e), true); });
     }
   };
   var SEC_PANEL = '<div class="card"><h3>Разделы CRM</h3>' +
@@ -1277,7 +1407,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmOpsPanel\')">Операторы CRM</button>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmStPanel\')">Статусы сделок</button>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmRpPanel\')">Автоответы</button>' +
-          '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmChPanel\')">Каналы заявок</button>' +
+          '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmChPanel\')">Заявки и реквизиты</button>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmSecPanel\')">Разделы CRM</button>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmPrPanel\')">Акции</button>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmDebtPanel\')">Долг Юле</button>' +
@@ -1796,6 +1926,29 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     done: function () { tourDone(); },
     exit: function () { tourExit(); }
   };
+  window.addEventListener('load', function () {
+    if (typeof window.opNumSync !== 'function' || typeof window.isOnlineCourierCli !== 'function' || typeof window.bdActive !== 'function') return;
+    var help = document.querySelector('#opNumBox .help');
+    if (help && help.innerHTML.indexOf('Онлайн обмен и Банкомат') >= 0) {
+      help.innerHTML = help.innerHTML.replace(/<b>Онлайн обмен и Банкомат:<\/b>[\s\S]*$/, 'Номер заявки из CRM вносится в любом порядке — пропуском он не считается, операция сама привяжется к сделке.<br>' +
+        '<b>Онлайн обмен и Банкомат:</b> заявку отправляли клиенту из CRM — впишите её номер (Дананг 11-…, Нячанг 21-…). Заявки не было — оставьте пустым, номер выдаст система.');
+    }
+    var wasOnline = null;
+    window.opNumSync = function () {
+      var nb = document.getElementById('opNumBox');
+      if (!nb) return;
+      var on = window.bdActive(), online = window.isOnlineCourierCli();
+      nb.style.display = 'block';
+      var ni = document.getElementById('opNumManual'), lb = document.querySelector('label[for="opNumManual"]');
+      if (lb) lb.innerText = (online && !on) ? 'Номер заявки, если её отправляли клиенту из CRM' : 'Номер заявки из канала';
+      if (ni) ni.placeholder = (online && !on) ? 'например 11-40; заявки не было — оставьте пустым' : 'например 1796';
+      if (wasOnline !== null && wasOnline !== online && ni) { ni.value = ''; if (typeof window.opNumGapReset === 'function') window.opNumGapReset(); }
+      wasOnline = online;
+      var bb = document.getElementById('opNumBackBtns');
+      if (bb) bb.style.display = on ? 'inline' : 'none';
+    };
+    window.opNumSync();
+  });
 })();
 </script>
 <style>
