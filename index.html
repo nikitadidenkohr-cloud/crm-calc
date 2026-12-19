@@ -2044,7 +2044,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   <div class="row2">
     <div>
       <label>Валюта</label>
-      <select id="valFrom" onchange="onCurrencyChange('From')">
+      <select id="valFrom" autocomplete="off" onchange="onCurrencyChange('From')">
         <option value="RUB">RUB</option>
         <option value="USD">USD</option>
         <option value="EUR">EUR</option>
@@ -2054,14 +2054,14 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     </div>
     <div id="formBoxFrom">
       <label>Форма</label>
-      <select id="formFrom" data-cur="RUB" onchange="mcFormChange()">
+      <select id="formFrom" data-cur="RUB" autocomplete="off" onchange="mcFormChange()">
         <option value="нал">нал</option>
         <option value="безнал" selected>безнал</option>
       </select>
     </div>
     <div id="usdAgeBoxFrom" style="display:none;">
       <label>Новые / старые</label>
-      <select id="usdAgeFrom" onchange="ouChange('From',1)">
+      <select id="usdAgeFrom" autocomplete="off" onchange="ouChange('From',1)">
         <option value="новые" selected>новые</option>
         <option value="старые">старые</option>
       </select>
@@ -2082,7 +2082,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   <div class="row2">
     <div>
       <label>Валюта</label>
-      <select id="valTo" onchange="onCurrencyChange('To')">
+      <select id="valTo" autocomplete="off" onchange="onCurrencyChange('To')">
         <option value="VND">VND</option>
         <option value="RUB">RUB</option>
         <option value="USD">USD</option>
@@ -2092,14 +2092,14 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     </div>
     <div id="formBoxTo">
       <label>Форма</label>
-      <select id="formTo" data-cur="VND" onchange="mcFormChange()">
+      <select id="formTo" data-cur="VND" autocomplete="off" onchange="mcFormChange()">
         <option value="нал">нал</option>
         <option value="безнал">безнал</option>
       </select>
     </div>
     <div id="usdAgeBoxTo" style="display:none;">
       <label>Новые / старые</label>
-      <select id="usdAgeTo" onchange="ouChange('To',1)">
+      <select id="usdAgeTo" autocomplete="off" onchange="ouChange('To',1)">
         <option value="новые" selected>новые</option>
         <option value="старые">старые</option>
       </select>
@@ -3572,6 +3572,12 @@ function onCurrencyChange(side) {
   mcExtraReset();
   mcBanSync();
 }
+
+window.addEventListener('load', function () {
+  if (!document.getElementById('valFrom') || !document.getElementById('valTo')) return;
+  onCurrencyChange('From');
+  onCurrencyChange('To');
+});
 
 var ouPrice = {};
 var ouOpenKey = '', ouAfter = null;
