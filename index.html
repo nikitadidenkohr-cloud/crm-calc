@@ -1132,7 +1132,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
             return '<div style="margin-top:8px;"><div style="font-size:13px;color:#555;">' + x[1] + '</div>' + sel(x[0]) +
               '<label style="font-weight:normal;font-size:13px;"><input type="checkbox" id="crmChA_' + x[0] + '"' + (auto[x[0]] ? ' checked' : '') + '> уходит в канал сама, когда заявка отправлена клиенту</label></div>';
           }).join('') +
-            '<div class="help" style="margin-top:4px;">Номер заявки = номер операции в реестре (Дананг 01-…, онлайн 11-…, Нячанг 02-…, онлайн Нячанг 21-…), выдаётся при отправке клиенту. Без галочки — в канал кнопкой из карточки.</div>' +
+            '<div class="help" style="margin-top:4px;">Номер заявки = номер операции в реестре (Дананг 01-…, онлайн 11-…, Нячанг 02-…, онлайн Нячанг 12-…), выдаётся при отправке клиенту. Без галочки — в канал кнопкой из карточки.</div>' +
             '<h3 style="margin:14px 0 4px;">Сети USDT</h3>' +
             '<input type="text" id="crmChNets" value="' + opsEsc(nets.join(', ')) + '" style="' + inp + '">' +
             '<div class="help">Через запятую. Бот показывает их кнопками, когда клиент отдаёт USDT.</div>' +
@@ -1931,7 +1931,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     var help = document.querySelector('#opNumBox .help');
     if (help && help.innerHTML.indexOf('Онлайн обмен и Банкомат') >= 0) {
       help.innerHTML = help.innerHTML.replace(/<b>Онлайн обмен и Банкомат:<\/b>[\s\S]*$/, 'Номер заявки из CRM вносится в любом порядке — пропуском он не считается, операция сама привяжется к сделке.<br>' +
-        '<b>Онлайн обмен и Банкомат:</b> заявку отправляли клиенту из CRM — впишите её номер (Дананг 11-…, Нячанг 21-…). Заявки не было — оставьте пустым, номер выдаст система.');
+        '<b>Онлайн обмен и Банкомат:</b> заявку отправляли клиенту из CRM — впишите её номер (Дананг 11-…, Нячанг 12-…). Заявки не было — оставьте пустым, номер выдаст система.');
     }
     var wasOnline = null;
     window.opNumSync = function () {
@@ -2405,7 +2405,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     <div class="help">Номер берётся из поста заявки в канале: «1796» или «01-1796». Калькулятор его проверяет: номер свободен и идёт по порядку.
       В посте опечатка или два поста с одним номером — исправьте пост на следующий свободный номер. Номер в посте верный, но в реестре под ним другая операция — впишите «1796-ЧАТ».<br>
       Задним числом для дополнительного обмена — номер основного и суффикс, например «1607.2».<br>
-      <b>Онлайн обмен и Банкомат:</b> поле не нужно — у них своя нумерация (Дананг 11-…, Нячанг 21-…), номер выдаёт система.</div>
+      <b>Онлайн обмен и Банкомат:</b> поле не нужно — у них своя нумерация (Дананг 11-…, Нячанг 12-…), номер выдаёт система.</div>
   </div>
   <label>ТГ аккаунт</label>
   <input type="text" id="tgAccount">
@@ -2650,9 +2650,9 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
         <label>Комиссия банкомата, VND <span style="color:#888;font-weight:normal;">(необязательно)</span></label>
         <div class="help" style="margin:2px 0 6px;">Сколько донгов съел банкомат при снятии. Комиссия уже уменьшила фактический остаток, поэтому калькулятор учтёт её при сверке; в «вывести сегодня» и остаток следующего дня она не входит.</div>
         <input type="text" id="clFee" inputmode="decimal" autocomplete="off" oninput="fmtInput(this); clInvalidate()">
-        <label>Расход за день, VND <span style="color:#888;font-weight:normal;">(необязательно)</span></label>
+        <label>Расход за день, VND <span style="color:#888;font-weight:normal;">(необязательно; прибавляется к онлайн-кассе, а в следующий вывод выводится на эту сумму больше)</span></label>
         <input type="text" id="clExpense" inputmode="decimal" autocomplete="off" oninput="fmtInput(this); clInvalidate()">
-        <label>Комментарий к расходу <span style="color:#888;font-weight:normal;">(на что потрачено)</span></label>
+        <label>Комментарий к расходу <span style="color:#888;font-weight:normal;">(обязателен, если есть расход: уйдёт описанием в «Реестр расходов»)</span></label>
         <input type="text" id="clExpenseNote" maxlength="300" autocomplete="off" oninput="clInvalidate()">
         <div class="help">Расход — донги, ушедшие из кассы за день (не остаток, а отдельная трата). Вся детализация — в комментарии. Сумма попадёт в столбец «Расход», комментарий — в «Комментарий».</div>
         <label>Пополнение Райфа от Юли за день, RUB <span style="color:#888;font-weight:normal;">(необязательно)</span></label>
@@ -6409,6 +6409,7 @@ function actorNeed(msgEl) {
 }
 
 var wdOps = [];
+var wdExps = [];
 var wdDays = [];
 var wdPendingList = [];
 
@@ -6441,10 +6442,12 @@ function loadWithdraw() {
 function renderWithdraw(res) {
   wdOps = res.ops || [];
   wdOps.revision = res.revision || '';
+  wdExps = res.exps || [];
   wdPendingList = res.pending || [];
   document.getElementById('wdMsg').innerHTML = '';
   var cset = {};
   wdOps.forEach(function (o) { if (o.city) cset[o.city] = 1; });
+  wdExps.forEach(function (e) { if (e.city) cset[e.city] = 1; });
   wdPendingList.forEach(function (b) { (b.cities || []).forEach(function (c) { cset[c] = 1; }); });
   var manyCities = Object.keys(cset).length > 1;
   var ph = '';
@@ -6452,7 +6455,7 @@ function renderWithdraw(res) {
     ph += '<div class="wd-pend">'
       + '<b>Вывод ' + escHtml(b.id) + '</b> от ' + escHtml(b.created)
       + (manyCities && b.cities && b.cities.length ? ' · ' + escHtml(b.cities.join(', ')) : '') + '<br>'
-      + 'Нужно вывести: <b>' + fmtVnd(b.total) + ' VND</b> (операции: ' + ((b.opNums && b.opNums.length ? b.opNums : ['номера не указаны']) || []).join(', ') + ')'
+      + 'Нужно вывести: <b>' + fmtVnd(b.total) + ' VND</b> (' + wdPendWhat_(b) + ')'
       + (b.usdCash > 0 ? '<div class="wd-gold-box">' + wdUsdAsk(b.usdCash, b.usdOps) + '</div>' : '')
       + '<label>Дата вывода</label><div id="wdCal_' + i + '"></div>'
       + '<label>Курс вывода (VND за 1 USDT)</label>'
@@ -6505,10 +6508,39 @@ function renderWithdraw(res) {
       + '<b>Старше ' + (res.lookback || 14) + ' дней.</b> Эти операции до сих пор не выведены, и их сумма всё это время входит в сверку кассы. '
       + 'Проверьте, не забыты ли они: пока они здесь, расхождение при закрытии не сойдётся.</div>' + oldHtml;
   }
-  document.getElementById('wdList').innerHTML = (html || '<div style="color:#888;padding:10px 0;">Невыведенных операций нет</div>') + '<div id="wdDayHint"></div>';
-  document.getElementById('btnWdCreate').style.display = wdOps.length ? 'block' : 'none';
-  document.getElementById('btnWdCreate').style.display = wdOps.length ? 'block' : 'none';
+  var expHtml = wdExpsHtml_(manyCities);
+  document.getElementById('wdList').innerHTML = expHtml + (html || (expHtml ? '' : '<div style="color:#888;padding:10px 0;">Невыведенных операций нет</div>')) + '<div id="wdDayHint"></div>';
+  document.getElementById('btnWdCreate').style.display = (wdOps.length || wdExps.length) ? 'block' : 'none';
   wdRecalc();
+}
+
+function wdPendWhat_(b) {
+  var ops = (b.opNums || []).slice(), exps = (b.exps || []).map(function (e) { return e.label + (e.note ? ' — ' + e.note : ''); });
+  var parts = [];
+  if (ops.length) parts.push('операции: ' + ops.join(', '));
+  if (exps.length) parts.push('расход: ' + exps.join('; '));
+  return escHtml(parts.length ? parts.join('; ') : 'операции: номера не указаны');
+}
+
+function wdExpsHtml_(manyCities) {
+  if (!wdExps.length) return '';
+  var h = '<div class="wd-day"><b>Расходы с закрытия кассы</b> · ' + wdExps.length
+    + '<div style="font-weight:normal;font-size:13px;color:#666;">Донги ушли на расход — выведите на эту сумму больше вместе с операциями следующего дня, чтобы восстановить кассу.</div></div>';
+  wdExps.forEach(function (e, i) {
+    h += '<label class="wd-op" id="wdExpRow_' + i + '" style="margin:0;color:inherit;font-size:inherit;">'
+      + '<input type="checkbox" id="wdExp_' + i + '" onchange="wdRecalc()">'
+      + '<span class="wd-main">Расход ' + escHtml(e.dayText || e.day) + (e.note ? ': ' + escHtml(e.note) : '')
+      + '<div class="wd-sub">с закрытия кассы' + (manyCities && e.city ? ' · ' + escHtml(e.city) : '') + '</div></span>'
+      + '<span class="wd-net">+' + fmtVnd(e.net) + '</span>'
+      + '</label>';
+  });
+  return h;
+}
+
+function wdSelectedExpIds() {
+  var ids = [];
+  wdExps.forEach(function (e, i) { var c = document.getElementById('wdExp_' + i); if (c && c.checked) ids.push(e.id); });
+  return ids;
 }
 
 function wdDayOf_(i) { return (wdOps[i] && wdOps[i].day) || ''; }
@@ -6570,19 +6602,26 @@ function wdRecalc() {
     total += o.net; cnt++;
     if (o.usdCash > 0) { usd += o.usdCash; usdNums.push(o.opNum); }
   });
+  var ecnt = 0;
+  wdExps.forEach(function (e, i) {
+    var c = document.getElementById('wdExp_' + i);
+    if (!c || !c.checked) return;
+    total += e.net; ecnt++;
+  });
   var box = document.getElementById('wdTotal');
-  if (!cnt) { box.style.display = 'none'; return; }
+  if (!cnt && !ecnt) { box.style.display = 'none'; return; }
   box.style.display = 'block';
+  var what = (cnt ? 'операций: ' + cnt : '') + (cnt && ecnt ? ', ' : '') + (ecnt ? 'расходов: ' + ecnt : '');
   box.innerHTML = (total > 0
-    ? 'К выводу: <b>' + fmtVnd(total) + ' VND</b> (операций: ' + cnt + ')'
+    ? 'К выводу: <b>' + fmtVnd(total) + ' VND</b> (' + what + ')'
     : 'Выводить нечего: в кассе уже на <b>' + fmtVnd(-total) + ' VND</b> больше (операций: ' + cnt + ')'
       + '<div style="font-weight:normal;font-size:13px;margin-top:6px;">Всё равно зафиксируйте и впишите курс: без него доход по этим операциям не посчитается.</div>')
     + (usd > 0 ? '<div class="wd-gold-box">' + wdUsdAsk(usd, usdNums) + '</div>' : '');
 }
 
 function wdCreate() {
-  var nums = wdSelectedNums(), msg = document.getElementById('wdMsg');
-  if (!nums.length) { msg.innerHTML = '<div class="error">Отметьте хотя бы одну операцию</div>'; return; }
+  var nums = wdSelectedNums(), expIds = wdSelectedExpIds(), msg = document.getElementById('wdMsg');
+  if (!nums.length && !expIds.length) { msg.innerHTML = '<div class="error">Отметьте хотя бы одну операцию</div>'; return; }
   var dset = {};
   wdOps.forEach(function (o, i) { var c = document.getElementById('wdChk_' + i); if (c && c.checked) dset[wdDayOf_(i)] = (wdOps[i].dayText || wdDayOf_(i)); });
   var dkeys = Object.keys(dset).sort();
@@ -6600,7 +6639,7 @@ function wdCreate() {
       loadWithdraw();
     })
     .withFailureHandler(function () { msg.innerHTML = '<div class="error">Ошибка связи, повторите</div>'; btnSet('btnWdCreate', 'Нет связи. Повторить', 'fail', false, 'Зафиксировать сумму к выводу', 4000); })
-    .withdrawCreateFromClient(appPin(), { opNums: nums, revision: wdOps.revision }, '', actorWho());
+    .withdrawCreateFromClient(appPin(), { opNums: nums, expIds: expIds, revision: wdOps.revision }, '', actorWho());
 }
 
 var wdLateArm = {};
@@ -7619,9 +7658,9 @@ function cl2CityFields(i, city, closed) {
     '<input type="text" id="' + cl2Fid(i, 'usd') + '" inputmode="decimal" autocomplete="off" oninput="fmtInput(this); cl2Invalidate()">' +
     '<label>Комиссия банкомата, VND <span style="color:#888;font-weight:normal;">(необязательно)</span></label>' +
     '<input type="text" id="' + cl2Fid(i, 'fee') + '" inputmode="decimal" autocomplete="off" oninput="fmtInput(this); cl2Invalidate()">' +
-    '<label>Расход за день, VND <span style="color:#888;font-weight:normal;">(необязательно)</span></label>' +
+    '<label>Расход за день, VND <span style="color:#888;font-weight:normal;">(необязательно; прибавляется к онлайн-кассе, а в следующий вывод выводится на эту сумму больше)</span></label>' +
     '<input type="text" id="' + cl2Fid(i, 'expense') + '" inputmode="decimal" autocomplete="off" oninput="fmtInput(this); cl2Invalidate()">' +
-    '<label>Комментарий к расходу <span style="color:#888;font-weight:normal;">(на что потрачено)</span></label>' +
+    '<label>Комментарий к расходу <span style="color:#888;font-weight:normal;">(обязателен, если есть расход: уйдёт описанием в «Реестр расходов»)</span></label>' +
     '<input type="text" id="' + cl2Fid(i, 'expenseNote') + '" maxlength="300" autocomplete="off" oninput="cl2Invalidate()">' +
     '<div id="' + cl2Fid(i, 'res') + '"></div></div>';
 }
