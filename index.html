@@ -4197,7 +4197,10 @@ var DONGS_PARTNER_CLI = 'Партнер из своих', DONGS_OURS_CLI = 'На
 var SELF_FROM_CLI = ['RUB', 'USDT', 'USD', 'EUR'];
 function selfMergePair_(calc) {
   if (!calc || !calc.pairs || !calc.merge) return false;
-  return calc.pairs.every(function (p) { return p.valTo === 'VND' && (p.valFrom === 'USDT' || (p.valFrom === 'RUB' && p.formFrom === 'безнал')); });
+  return calc.pairs.every(function (p) {
+    return p.valTo === 'VND' && (p.formTo || '') === (calc.pairs[0].formTo || '') && SELF_FROM_CLI.indexOf(p.valFrom) >= 0 &&
+      !((p.valFrom === 'USD' || p.valFrom === 'EUR') && p.formFrom !== 'нал');
+  });
 }
 function selfPartnerPair_(calc) {
   if (calc && calc.pairs) return selfMergePair_(calc);
@@ -4212,10 +4215,11 @@ function selfDongsOurs_(calc) {
 var SELF_COURIERS_CLI = ['Сухарев', 'Сухарь'];
 function selfIsCourier_(c) { return SELF_COURIERS_CLI.indexOf(String(c || '').trim()) >= 0; }
 function selfNeed_(calc) {
-  var usd = !!calc && calc.valFrom === 'USD' && calc.formFrom === 'нал' && calc.valTo === 'VND' && !selfDongsOurs_(calc);
+  var usd = !!calc && !calc.pairs && calc.valFrom === 'USD' && calc.formFrom === 'нал' && calc.valTo === 'VND' && !selfDongsOurs_(calc);
+  if (calc && calc.pairs) usd = false;
   var rubIn = !!calc && (calc.pairs ? calc.pairs.some(function (p) { return p.valFrom === 'RUB' && p.formFrom === 'безнал'; }) : (calc.valFrom === 'RUB' && calc.formFrom === 'безнал'));
   return { rub: rubIn && !selfDongsOurs_(calc),
-           vnd: !!calc && calc.valTo === 'VND' && !selfDongsOurs_(calc) && !usd,
+           vnd: !!calc && calc.valTo === 'VND' && !selfDongsOurs_(calc) && !usd && (!calc.pairs || calc.pairs.some(function (p) { return !(p.valFrom === 'USD' && p.formFrom === 'нал'); })),
            usd: usd };
 }
 function selfEnsureOption_(sel, v) {
@@ -4274,7 +4278,7 @@ function selfHint() {
   if (!box) return;
   var calc = typeof lastCalc !== 'undefined' ? lastCalc : null;
   if (!calc) { box.innerHTML = ''; return; }
-  if (calc.pairs && !selfMergePair_(calc)) { box.innerHTML = '<span style="color:#990000;">Операции партнёра вносятся одной парой валют: сделайте обмены по отдельности. Несколько валют в одну выдачу донгов — только USDT и рубли безнал.</span>'; return; }
+  if (calc.pairs && !selfMergePair_(calc)) { box.innerHTML = '<span style="color:#990000;">Операции партнёра вносятся одной парой валют: сделайте обмены по отдельности. Несколько валют в одну выдачу донгов: рубли, USDT, наличные доллары и евро — в одну форму донгов.</span>'; return; }
   var need = selfNeed_(calc);
   if (need.usd) {
     var via = document.getElementById('viaPartner'), st = document.getElementById('settleCur');
@@ -4299,6 +4303,10 @@ function selfHint() {
   }
   var r = parseNum(document.getElementById('selfRub').value), v = parseNum(document.getElementById('selfVnd').value);
   if ((need.rub && !(r > 0)) || (need.vnd && !(v > 0))) { box.innerHTML = ''; return; }
+  if (calc.pairs && calc.pairs.some(function (p) { return p.formFrom === 'нал'; })) {
+    box.innerHTML = 'Наличные клиента остаются у партнёра: по каждой строке с наличными в окне партнёра выберите «VND нал» и впишите его курс в донгах.';
+    return;
+  }
   var got = calc.pairs
     ? calc.pairs.reduce(function (t, p) { return t + (p.valFrom === 'USDT' ? Number(p.sumFrom) : (r > 0 ? Number(p.sumFrom) / r : NaN)); }, 0)
     : (need.rub ? Number(calc.sumFrom) / r : (calc.valFrom === 'USDT' ? Number(calc.sumFrom) : NaN));
@@ -4313,7 +4321,7 @@ function selfCollect_(calc) {
   calc.selfSettle = true;
   calc.dongsOwner = selfDongsOurs_() ? DONGS_OURS_CLI : DONGS_PARTNER_CLI;
   var who = '«' + calc.courier + '»';
-  if (calc.pairs && !selfMergePair_(calc)) return 'Операции партнёра ' + who + ' вносятся одной парой валют: сделайте обмены по отдельности. Несколько валют в одну выдачу донгов — только USDT и рубли безнал';
+  if (calc.pairs && !selfMergePair_(calc)) return 'Операции партнёра ' + who + ' вносятся одной парой валют: сделайте обмены по отдельности. Несколько валют в одну выдачу донгов: рубли, USDT, наличные доллары и евро — в одну форму донгов';
   var need = selfNeed_(calc);
   if (need.rub) {
     var r = parseNum(document.getElementById('selfRub').value);
