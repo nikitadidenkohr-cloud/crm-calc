@@ -2169,7 +2169,8 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   .tab.active { background: #4a86e8; color: white; }
   #edCalcReasonBox { display: none; }
   body.ed-calc #doAddBox, body.ed-calc #doCard, body.ed-calc #opNumBox, body.ed-calc #opDateCard, body.ed-calc #cityGateHint { display: none !important; }
-  body.ed-calc #edCalcBanner, body.ed-calc #edCalcReasonBox { display: block !important; }
+  body.ed-calc #edCalcBanner, body.ed-calc #edCalcReasonBox, body.ed-calc #edCityNote { display: block !important; }
+  body.ed-calc #cityBtns { pointer-events: none; opacity: .6; }
   .ed-op { border: 1px solid #d9dde3; border-left: 4px solid #6a8cc7; border-radius: 8px; background: #fafbfd; padding: 10px 12px; margin: 10px 0; cursor: pointer; }
   .ed-op:active { background: #eef3fb; }
   .ed-op .ed-head { display: flex; justify-content: space-between; font-size: 12px; color: #888; }
@@ -2386,6 +2387,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     <option value="Нячанг">Нячанг</option>
   </select>
   <div id="cityBtns" style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;"></div>
+  <div class="help" id="edCityNote" style="display:none;color:#b45f06;">Город в правке не меняется. Чтобы сменить город, аннулируйте операцию и внесите её заново</div>
   <div id="ddWarn" class="stale-warn" style="display:none;margin-top:8px;"></div>
   <div class="help"><b>Зачем это поле.</b> Касса, выводы донгов и номер операции привязаны к городу. Если выбрать не тот город, вечером не сойдётся закрытие кассы. Поле не заполняется само и не запоминает прошлый выбор — выбирайте на каждой операции.</div>
   <div id="cityGateHint" style="color:#c00;font-weight:700;font-size:15px;margin-top:10px;">Пока город не выбран, калькулятор закрыт</div>
@@ -4394,9 +4396,17 @@ function mcBuild() {
   for (i = 1; i <= mcN.From; i++) from.push(mcField('From', i));
   for (i = 1; i <= mcN.To; i++) to.push(mcField('To', i));
   var pairs = [], split = false, merge = false, bd = bdActive();
+  var totalTo = '', dayRecalc = false;
   if (from.length > 1 && to.length === 1) {
-    if (bd) return { error: 'Задним числом несколько валют в одну выдачу не вносятся: добавьте выдачу на каждую валюту — строк на входе и на выходе поровну' };
     merge = true;
+    if (bd) {
+      totalTo = to[0].sum > 0 ? to[0].sum : '';
+      var mo = edCalc && edCalc.mergeOrig;
+      var sameIn = !!mo && from.length === mo.sfs.length && !from.some(function (f, k) { return Math.abs((f.sum || 0) - (mo.sfs[k] || 0)) > 0.005; });
+      if (totalTo === '' && !mo) return { error: 'Впишите, сколько клиент фактически получил всего' };
+      if (mo && !sameIn && (totalTo === '' || Math.abs(totalTo - mo.total) < 0.005)) dayRecalc = true;
+      var keepShares = sameIn;
+    }
     for (i = 0; i < from.length; i++) {
       if (!(from[i].sum > 0)) return { error: 'Строка ' + (i + 1) + ': впишите сумму, которую отдаёт клиент' };
       pairs.push({ valFrom: from[i].val, formFrom: from[i].form, sumFrom: from[i].sum,
@@ -4446,14 +4456,26 @@ function mcBuild() {
     }
   }
   var rk = 0;
-  if (merge) {
+  if (merge && bd) {
+    mcR100Pin = null;
+    rk = mcRoundK >= 0 && mcRoundK < pairs.length ? mcRoundK : 0;
+    mcRoundK = rk;
+    if (keepShares) {
+      var want = totalTo === '' ? edCalc.mergeOrig.total : totalTo, sum = 0;
+      pairs.forEach(function (q, k) { q.sumTo = edCalc.mergeOrig.sts[k]; sum += q.sumTo; });
+      pairs[rk].sumTo = Math.round((pairs[rk].sumTo + want - sum) * 100) / 100;
+      if (!(pairs[rk].sumTo > 0)) return { error: 'Выдача меньше, чем приходится на ' + mcCurName_(pairs[rk]) + ': выберите для разницы другую валюту' };
+      totalTo = want;
+    }
+  }
+  else if (merge) {
     rk = mcRoundK >= 0 && mcRoundK < pairs.length ? mcRoundK : 0;
     mcRoundK = rk;
     var P = mcR100Pin;
     if (P && P.row === rk && P.sig === mcSig_(pairs, rk) && Math.abs(Number(pairs[rk].sumFrom) - P.sumFrom) < 1e-6) pairs[rk].r100 = { sumTo: P.sumTo, fixed: P.fixed };
     else mcR100Pin = null;
   } else mcR100Pin = null;
-  return { pairs: pairs, split: split, merge: merge, roundRow: rk, totalFrom: from[0].sum, facts: bd };
+  return { pairs: pairs, split: split, merge: merge, roundRow: rk, totalFrom: from[0].sum, totalTo: totalTo, dayRecalc: dayRecalc, facts: bd };
 }
 
 function mcSig_(pairs, k) {
@@ -4508,6 +4530,22 @@ function mcMergeHtml_(b, res) {
   var m = res.merge, html = '', i, rw, pr;
   var vt = b.pairs[0].valTo;
   mcR100Last = null;
+  if (res.facts) {
+    var rcd = res.rows.some(function (x) { return x.dayRecalcNote; });
+    html += '<div class="result">' + (rcd ? 'Посчитано: ' : 'Записано как есть: ') + fmtMoney(m.total, vt) + ' ' + vt + '</div>';
+    for (i = 0; i < res.rows.length; i++) {
+      rw = res.rows[i]; pr = b.pairs[i];
+      html += '<div style="text-align:center;color:#555;font-size:14px;">' + fmtMoney(rw.sumFrom, pr.valFrom) + ' ' + mcCurName_(pr) + ' \u2192 ' + fmtMoney(rw.sumTo, vt) + ' ' + vt +
+        (rw.type === 'Курс' && rw.rate ? ' · курс ' + fmtRate(Math.round(rw.rate * 100) / 100) : '') + '</div>';
+      if (rw.dayRecalcNote) html += '<div style="text-align:center;color:#274e13;font-size:13px;">' + escHtml(mcCurName_(pr)) + ': ' + escHtml(rw.dayRecalcNote) + '</div>';
+      if (rw.dayCheck) html += '<div class="stale-warn">\u26a0 ' + escHtml(mcCurName_(pr)) + ': ' + escHtml(rw.dayCheck) + '</div>';
+    }
+    html += '<div style="text-align:center;color:#888;font-size:13px;margin-top:4px;">' + (rcd
+      ? 'Каждая валюта пересчитана по курсу того дня'
+      : (b.pairs.every(function (q) { return Number(q.sumTo) > 0; }) ? 'Доли валют сохранены, разница с выдачей — в выбранной валюте' : 'Выдача разделена между валютами по их весу в USDT по курсам того дня')) + '</div>';
+    html += mcRoundSegHtml_(b, m.roundRow, 'Разница с фактической выдачей — за счёт:');
+    return html;
+  }
   html += '<div class="result">К выдаче: ' + fmtMoney(m.total, vt) + ' ' + vt + '</div>';
   for (i = 0; i < res.rows.length; i++) {
     rw = res.rows[i]; pr = b.pairs[i];
@@ -4520,12 +4558,7 @@ function mcMergeHtml_(b, res) {
   if (P && res.rows[m.roundRow] && res.rows[m.roundRow].pinned) {
     html += '<div style="text-align:center;color:#666;font-size:14px;margin-top:4px;">Без округления: ' + fmtMoney(P.origFrom, P.cur) + ' ' + P.cur + ', выдача ' + fmtMoney(P.origTotal, 'VND') + ' VND</div>';
   }
-  html += '<div style="margin-top:10px;font-size:13px;color:#555;text-align:center;">Округление и разница с фактической выдачей — за счёт:</div><div class="pm-seg" id="mcRoundSeg" style="margin-top:4px;">';
-  for (i = 0; i < b.pairs.length; i++) {
-    html += '<button type="button" id="mcRound' + i + '"' + (i === m.roundRow ? ' class="active" style="background:#4a86e8;color:#fff;"' : '') +
-      ' onclick="mcRoundPick(' + i + ')">' + escHtml(mcCurName_(b.pairs[i])) + '</button>';
-  }
-  html += '</div>';
+  html += mcRoundSegHtml_(b, m.roundRow, 'Округление и разница с фактической выдачей — за счёт:');
   var rv = m.r100;
   if (rv && (rv.down || rv.up)) {
     mcR100Last = { rv: rv };
@@ -4545,6 +4578,15 @@ function mcMergeHtml_(b, res) {
     '<button type="button" style="background:#d9ead3;color:#274e13;margin-top:6px;padding:10px;" onclick="mcActTotalFill()">Выдали как посчитано</button>' +
     '<div id="mcActTotalHint" style="color:#666;font-size:13px;margin-top:6px;"></div></div>';
   return html;
+}
+
+function mcRoundSegHtml_(b, k, title) {
+  var h = '<div style="margin-top:10px;font-size:13px;color:#555;text-align:center;">' + title + '</div><div class="pm-seg" id="mcRoundSeg" style="margin-top:4px;">';
+  for (var i = 0; i < b.pairs.length; i++) {
+    h += '<button type="button" id="mcRound' + i + '"' + (i === k ? ' class="active" style="background:#4a86e8;color:#fff;"' : '') +
+      ' onclick="mcRoundPick(' + i + ')">' + escHtml(mcCurName_(b.pairs[i])) + '</button>';
+  }
+  return h + '</div>';
 }
 
 function mcActTotalFill() {
@@ -4603,7 +4645,7 @@ function mcSend(b) {
       out.innerHTML = '<div class="error">Ошибка: ' + escHtml(errText(err)) + '</div>';
       btnSet('btnCalc', 'Не рассчитано. Повторить', 'fail', false, 'Посчитать', 3500);
     })
-    .calcMultiFromClient({ mode: 'direct', split: b.split, merge: !!b.merge, roundRow: b.roundRow || 0, totalFrom: b.totalFrom, pairs: b.pairs,
+    .calcMultiFromClient({ mode: 'direct', split: b.split, merge: !!b.merge, roundRow: b.roundRow || 0, totalTo: b.totalTo || '', dayRecalc: !!b.dayRecalc, totalFrom: b.totalFrom, pairs: b.pairs,
                            facts: !!b.facts, opDate: opDateValue(), city: document.getElementById('opCity').value });
 }
 
@@ -4742,6 +4784,7 @@ function mcApply(b, res) {
   for (i = 0; res.merge && i < res.rows.length; i++) {
     rw = res.rows[i]; pr = b.pairs[i];
     pr.sumFrom = rw.sumFrom; pr.sumTo = rw.sumTo; pr.percent = rw.percent; pr.rate = rw.rate;
+    if (res.facts) pr.actual = rw.sumTo;
     if (rw.pinned && mcR100Pin) { pr.r100 = { sumTo: mcR100Pin.sumTo, fixed: mcR100Pin.fixed }; mcR100Pin.sumFrom = rw.sumFrom; mcR100Pin.sig = mcSig_(b.pairs, i); }
     el = document.getElementById('sumFrom' + (i === 0 ? '' : String(i + 1)));
     if (el) el.value = fmtMoney(rw.sumFrom, pr.valFrom);
@@ -7339,7 +7382,14 @@ function edCalcStart_(res) {
   if (rows.length === 1 && rows[0].recv_cur === 'RUB' && rows[0].recv_form === 'безнал' && edNum_(rows[0].raif_delta) < 0) {
     edCalc.refund = { n: -edNum_(rows[0].raif_delta), folded: edNum_(rows[0].rate_rub_usdt_fact) > 0 };
   }
-  if (wr || rows.length === 1) {
+  var mergeEd = rows.length > 1 && !wr && rows.every(function (r) { return r.give_cur === rows[0].give_cur && (r.give_form || '') === (rows[0].give_form || ''); });
+  edCalc.mergeOrig = null;
+  if (mergeEd) {
+    var mt = 0;
+    rows.forEach(function (r) { mt += edNum_(r.fact_sum) || edNum_(r.calc_sum); });
+    edCalc.mergeOrig = { total: mt, sfs: rows.map(function (r) { return edNum_(r.recv_sum); }), sts: rows.map(function (r) { return edNum_(r.fact_sum) || edNum_(r.calc_sum); }) };
+    rows.forEach(function (r, k) { pairs.push({ vf: r.recv_cur, ff: r.recv_form || '', sf: edNum_(r.recv_sum), vt: r.give_cur, ft: r.give_form || '', st: k === 0 ? mt : 0 }); });
+  } else if (wr || rows.length === 1) {
     var sf = 0, st = 0;
     rows.forEach(function (r) { sf += edNum_(r.recv_sum); st += edNum_(r.fact_sum) || edNum_(r.calc_sum); });
     if (edCalc.refund && edCalc.refund.folded) sf -= edCalc.refund.n;
@@ -7356,10 +7406,11 @@ function edCalcStart_(res) {
   mode = 'direct';
   document.getElementById('opCity').value = rows[0].city || '';
   cityEcho();
-  for (var i = 2; i <= pairs.length; i++) { mcAdd('From'); mcAdd('To'); }
+  for (var i = 2; i <= pairs.length; i++) { mcAdd('From'); if (!mergeEd) mcAdd('To'); }
   pairs.forEach(function (p, k) {
     var sfx = k === 0 ? '' : String(k + 1);
     [['From', p.vf, p.ff, p.sf], ['To', p.vt, p.ft, p.st]].forEach(function (x) {
+      if (mergeEd && k > 0 && x[0] === 'To') return;
       var v = document.getElementById('val' + x[0] + sfx), f = document.getElementById('form' + x[0] + sfx), s = document.getElementById('sum' + x[0] + sfx);
       if (v) { v.value = x[1]; if (k === 0) onCurrencyChange(x[0]); else mcCurrency(x[0], k + 1); }
       if (f && x[2]) f.value = x[2];
