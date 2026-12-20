@@ -5563,9 +5563,8 @@ function openPartnerModal(payload, res) {
   document.getElementById('pmBtnCash').style.display = noCash ? 'none' : '';
   var pmOther = gives ? payload.valTo : payload.valFrom;
   var pmOnlyUsdt = pmCur === 'EUR' && pmOther === 'USDT';
-  var pmOnlyVnd = pmCur === 'EUR' && pmOther === 'VND';
   document.getElementById('pmBtnVnd').style.display = pmOnlyUsdt ? 'none' : '';
-  document.getElementById('pmBtnUsdt').style.display = pmOnlyVnd ? 'none' : '';
+  document.getElementById('pmBtnUsdt').style.display = '';
   document.getElementById('pmHelp').innerHTML = isRub
     ? '<b>Почему показан этот экран.</b> Наличные рубли мы обязаны сразу продать партнёру (или купить у него), иначе в кассе не восполнится то, что мы отдали клиенту. Поэтому вариантов два: расчёт в VND нал или в USDT. Впишите курс партнёра: по нему считается наш доход по этой операции. Варианта «оставить в кассе» или «заполнить позже» для рублей нет.'
     : (pmOld
@@ -5580,7 +5579,6 @@ function openPartnerModal(payload, res) {
   document.getElementById('partnerModal').style.display = 'flex';
   var pmDef = noCash && last.choice === 'cash' ? 'VND нал' : (last.choice || 'VND нал');
   if (pmOnlyUsdt) pmDef = 'USDT';
-  if (pmOnlyVnd) pmDef = 'VND нал';
   pmPick(pmDef);
   if (last.rate) { document.getElementById('pmRate').value = last.rate; pmUpdateHint(); }
 }
