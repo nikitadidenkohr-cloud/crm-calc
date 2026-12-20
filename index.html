@@ -682,6 +682,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
             '<div style="display:flex;justify-content:space-between;font-size:12px;color:#888;"><span>' + opsEsc(d.number) +
             (d.city === 'Нячанг' ? ' · Нячанг' : '') + '</span><span>' + opsEsc(d.lastAt) + '</span></div>' +
             '<div style="font-size:15px;">' + dlClientLine(d) + dlWaitBadge(d) + '</div>' +
+            (String(st.name || '').toLowerCase() === 'обмен завершен' ? '<div style="font-size:12px;color:#c62828;font-weight:bold;">🔔 Осталось: отзыв и группа</div>' : '') +
             (d.amount ? '<div style="font-size:13px;color:#555;">' + (d.direction === 'receive' ? 'Получает ' : 'Отдаёт ') + opsEsc(dlFmtAmount(d.amount)) + ' ' + opsEsc(d.currency) + '</div>' : '') +
             (d.last ? '<div style="font-size:13px;color:#777;margin-top:2px;">' + (d.lastDir === 'in' ? '← ' : '→ ') + opsEsc(d.last) + '</div>' : '') +
             (d.operator ? '<div style="font-size:12px;color:#999;margin-top:2px;">Ведёт: ' + opsEsc(d.operator) + '</div>' : '') +
@@ -690,6 +691,13 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     }).join('');
     box.innerHTML = '<div class="help" style="margin:0;">Обновляется само · ' + opsEsc((res && res.at) || '') + '</div>' +
       (total ? html : '<div class="help" style="margin-top:12px;">Сделок пока нет. Как только клиент напишет на аккаунт обменника, сделка появится здесь.</div>');
+  }
+  function dlOpBlock(ex, res) {
+    var ops = ex.ops || [];
+    var h = '<div style="font-size:13px;margin-top:8px;"><span style="color:#777;">Операция в реестре:</span> ';
+    if (ops.length) return h + '<b>' + opsEsc(ops.join(', ')) + '</b> <span style="color:#2e7d32;">✓ проведена</span></div>';
+    if (ex.offerNum) return h + '<span style="color:#8d6e00;">ещё не проведена</span> · проведите в калькуляторе с номером <b>' + opsEsc(ex.offerNum) + '</b> — привяжется сама</div>';
+    return h + '<span style="color:#777;">ещё не проведена</span> · номер появится, когда заявка уйдёт клиенту</div>';
   }
   function dlRenderCard(res) {
     var box = opsEl('crmDlCard');
@@ -708,7 +716,10 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
         return '<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>';
       });
     }
-    var svRows = [['Город', sv.city], ['Направление', sv.direction === 'give' ? 'клиент называет сумму, которую отдаёт' : (sv.direction === 'receive' ? 'клиент называет сумму, которую хочет получить' : '')],
+    var ex = res.extra || {};
+    var otherCity = ex.cityOther !== null && ex.cityOther !== undefined;
+    var cityTxt = otherCity ? 'другой город' + (ex.cityOther ? ': ' + ex.cityOther : '') + ' (ведёт Дананг, без курьера)' : sv.city;
+    var svRows = [['Город', cityTxt], ['Направление', sv.direction === 'give' ? 'клиент называет сумму, которую отдаёт' : (sv.direction === 'receive' ? 'клиент называет сумму, которую хочет получить' : '')],
       ['Сумма', sv.amount ? dlFmtAmount(sv.amount) + ' ' + sv.currency : ''], ['Как написал клиент', sv.amountRaw], ['Форма получения', DL_PAYOUT[sv.payout] || ''], ['Адрес', sv.address]]
       .filter(function (r) { return r[1]; })
       .map(function (r) { return '<div style="font-size:13px;"><span style="color:#777;">' + r[0] + ':</span> ' + dlLinkify(opsEsc(r[1])) + '</div>'; }).join('');
@@ -729,18 +740,20 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     }).join('');
     box.innerHTML = '<button type="button" style="width:auto;margin:0 0 8px;padding:6px 12px;background:#eee;color:#333;" onclick="crmDeals.back()">← Лента</button>' +
       '<div class="card"><div style="display:flex;justify-content:space-between;font-size:12px;color:#888;"><span>' + opsEsc(b.number || '') +
-      ' · ' + opsEsc(sv.city || '') + '</span><span>' + (res.closed ? 'завершена' : 'в работе') + '</span></div>' +
+      ' · ' + opsEsc(otherCity ? (ex.cityOther || 'другой город') : (sv.city || '')) + '</span><span>' + (res.closed ? 'завершена' : 'в работе') + '</span></div>' +
       '<div style="font-size:17px;margin-top:2px;">' + dlClientLine(b) + '</div>' +
       '<div style="font-size:12px;color:#777;">ID ' + opsEsc(cl.tgId || '') + (cl.phone ? ' · ' + opsEsc(cl.phone) : '') +
       ' · сделок: ' + opsEsc(cl.dealsCount || 1) + ' · первый раз: ' + opsEsc(cl.firstSeen || '') + '</div>' +
       lols + (cl.note ? '<div style="font-size:13px;background:#fffde7;border-radius:6px;padding:6px 8px;margin:6px 0;">📝 ' + opsEsc(cl.note) + '</div>' : '') +
-      (svRows ? '<h3 style="margin:10px 0 4px;">Заявка</h3>' + svRows : '') +
-      '<div style="font-size:13px;margin-top:6px;"><span style="color:#777;">Операция в реестре:</span></div>' +
-      '<div style="display:flex;gap:6px;align-items:center;margin-top:2px;">' +
+      (svRows ? '<h3 style="margin:10px 0 4px;">Опрос клиента</h3>' + svRows : '') +
+      dlOpBlock(ex, res) +
+      '<details style="margin-top:2px;"' + (res.operation && !(ex.ops || []).length ? ' open' : '') + '><summary style="font-size:12px;color:#777;cursor:pointer;">привязать вручную</summary>' +
+      '<div style="display:flex;gap:6px;align-items:center;margin-top:4px;">' +
       '<input type="text" id="crmDlOpNum" placeholder="напр. 11-39" value="' + opsEsc(res.operation || '') + '" style="flex:1;margin:0;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:8px;">' +
       '<button type="button" class="btn-calc" style="width:auto;margin:0;padding:8px 12px;" onclick="crmDeals.opLink()">Привязать</button></div>' +
       '<div id="crmDlOpMsg" style="margin-top:2px;"></div>' +
-      '<div class="help" style="margin-top:2px;">Связывает сделку с операцией калькулятора: из привязки считается статистика клиента в USDT. Очистите поле и нажмите «Привязать», чтобы отвязать.</div>' +
+      '<div class="help" style="margin-top:2px;">Нужно только для старых сделок и исключений: операция с номером заявки привязывается сама. Очистите поле и нажмите «Привязать», чтобы отвязать.</div></details>' +
+      (ex.attention ? '<div style="border:2px solid #d32f2f;background:#ffebee;color:#b71c1c;border-radius:8px;padding:8px 10px;margin:10px 0 0;font-size:13px;">🔔 <b>Обмен завершён — это ещё не конец.</b> Напомните клиенту про отзыв (+ к курсу), если его не было за последний месяц, и пригласите в группу, если клиент не подписан. Потом переведите сделку в «Отзыв».</div>' : '') +
       '<h3 style="margin:12px 0 4px;">Статус</h3>' +
       (res.scheduledAt ? '<div style="border:1px solid #90caf9;background:#e3f2fd;color:#0d47a1;border-radius:8px;padding:8px 10px;margin:8px 0;font-size:13px;">📅 Запланированный обмен: <b>' + opsEsc(res.scheduledAt) + '</b>' + (res.scheduledText ? '<div style="margin-top:4px;color:#333;">Первое сообщение: ' + opsEsc(res.scheduledText) + '</div>' : '<div style="margin-top:4px;color:#555;">Первым сообщением уйдёт шаблон</div>') + '</div>' : '') +
       '<select id="crmDlStatus" onchange="crmDeals.statusPick()">' + (res.statuses || []).map(function (s) {
@@ -755,9 +768,8 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       '<button type="button" class="btn-calc" id="crmDlSendBtn" onclick="crmDeals.send()">Отправить клиенту</button>' +
       '<div id="crmDlSendMsg" style="margin-top:4px;"></div>' +
       '<div class="help" style="margin-top:4px;">Уйдёт от имени аккаунта обменника. Если клиент молчал больше суток, бот отправить не сможет — тогда ответьте из самого аккаунта.</div></div>' +
-      '<div class="card"><h3 style="margin:0 0 6px;">Заявка</h3>' +
-      '<div id="crmDlOffer"><button type="button" class="btn-calc" onclick="crmDeals.offer()">Открыть заявку</button>' +
-      '<div class="help" style="margin-top:4px;">Поля собираются из опроса. Отправьте клиенту на подтверждение — номер выдастся сам, согласие бот поймает сам.</div></div></div>' +
+      '<div class="card"><h3 style="margin:0 0 6px;">Заявка клиенту</h3>' +
+      '<div id="crmDlOffer"><div class="help">Загружаю заявку…</div></div></div>' +
       (hist ? '<div class="card"><h3 style="margin:0 0 6px;">История статусов</h3>' + hist + '</div>' : '');
     var ch = opsEl('crmDlChat');
     if (ch) ch.scrollTop = ch.scrollHeight;
@@ -846,9 +858,11 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
         if (res && res.error) return;
         var keepReply = opsEl('crmDlReply') ? opsEl('crmDlReply').value : '';
         var keepOp = opsEl('crmDlOpNum') ? opsEl('crmDlOpNum').value : null;
+        var keepOf = quiet && dlOfferState && String(dlOfferState.deal_id) === String(id) && opsEl('crmOfGive') ? dlOfferFields() : null;
         dlRenderCard(res);
         if (keepReply && opsEl('crmDlReply')) opsEl('crmDlReply').value = keepReply;
         if (quiet && keepOp !== null && opsEl('crmDlOpNum')) opsEl('crmDlOpNum').value = keepOp;
+        if (keepOf) { dlOfferState.fields = keepOf; dlOfferRender(); } else window.crmDeals.offer();
       }, function (e) { if (c && !quiet) c.innerHTML = '<div class="help">Не получилось: ' + opsEsc(String((e && e.message) || e)) + '</div>'; });
     },
     back: function () { window.crmDeals.load(); },
@@ -1002,7 +1016,9 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     ['welcome', 'Приветствие новому клиенту', 'первое сообщение, дальше вопросы опроса'],
     ['welcome_returning', 'Приветствие повторному клиенту', ''],
     ['night', 'Ночью, вне рабочих часов', 'добавляется после приветствия'],
-    ['q_city', 'Вопрос: город', 'кнопки Дананг / Нячанг'],
+    ['q_city', 'Вопрос: город', 'кнопки Дананг / Нячанг / Другой город'],
+    ['other_city', 'Другой город: что можем', 'сразу после кнопки «Другой город»'],
+    ['q_city_name', 'Вопрос: название города', 'после «Другой город»; дальше опрос без курьера'],
     ['q_direction', 'Вопрос: какую сумму назовёт', 'кнопки «отдаю» / «хочу получить»'],
     ['q_amount_give', 'Вопрос: сумма, которую отдаёт', ''],
     ['q_amount_receive', 'Вопрос: сумма, которую хочет получить', ''],
@@ -5235,13 +5251,16 @@ function r100Amt_(x, cur) {
   return p.join(',') + ' ' + (CLI_SYM[cur] || cur);
 }
 
+function promoCliTitle_(p) {
+  return p && p.name === 'Нячанг' ? 'Приветственный бонус' : 'Бонус по акции «' + (p ? p.name : '') + '»';
+}
 function r100Text_(rv, from) {
   var a = function (x) { return r100Amt_(x, from); }, d = function (x) { return r100Amt_(x, 'VND'); };
   var vs = [rv.down, rv.up].filter(function (x) { return x; });
   var t = 'Небольшое уточнение по выдаче \ud83d\ude42\n\n' +
     'Наличные мы выдаём суммами, кратными 100 000 \u20ab: так деньги быстрее пересчитать при встрече, а банкомат выдаёт сумму без мелких купюр.\n\n' +
     'Ваш расчёт: вы отдаёте ' + a(rv.sumFrom) + ', получаете ' + d(rv.sumTo) + '.\n';
-  if (rv.promo) t += 'Бонус по акции «' + rv.promo.name + '» ' + (rv.promo.value >= 0 ? '+' : '\u2212') + d(Math.abs(rv.promo.value)) + ' уже учтён во всех суммах.\n';
+  if (rv.promo) t += promoCliTitle_(rv.promo) + ' ' + (rv.promo.value >= 0 ? '+' : '\u2212') + d(Math.abs(rv.promo.value)) + ' уже учтён во всех суммах.\n';
   if (rv.delivery) t += 'Доставка ' + d(rv.delivery) + ' уже учтена во всех суммах.\n';
   var dn = function (v) { return !rv.delivery && v.delivery ? ' (с учётом доставки ' + d(v.delivery) + ')' : ''; };
   if (vs.length === 2) {
@@ -5309,7 +5328,7 @@ function cliCopyHtml_(res) {
     var per = lastCalc.valFrom === 'VND' ? sym(lastCalc.valTo) : sym(lastCalc.valFrom);
     txt += '\nКурс: ' + fmtRate(Math.round(res.rate * 100) / 100) + ' за 1 ' + per;
   }
-  if (lastCalc.promo && lastCalc.promo.kind === 'vnd') txt += '\nБонус по акции «' + lastCalc.promo.name + '»: ' + (lastCalc.promo.value >= 0 ? '+' : '\u2212') + fmtMoney(Math.abs(lastCalc.promo.value), 'VND') + ' ' + sym('VND') + ' учтён';
+  if (lastCalc.promo && lastCalc.promo.kind === 'vnd') txt += '\n' + promoCliTitle_(lastCalc.promo) + ': ' + (lastCalc.promo.value >= 0 ? '+' : '\u2212') + fmtMoney(Math.abs(lastCalc.promo.value), 'VND') + ' ' + sym('VND') + ' учтён';
   if (lastCalc.delivery) txt += '\nДоставка ' + fmtMoney(lastCalc.delivery.fee, 'VND') + ' ' + sym('VND') + ' учтена';
   cliCopyTxt = txt;
   return '<div style="margin-top:10px;"><label style="font-size:13px;color:#555;">Расчёт для клиента <span style="color:#888;font-weight:normal;">(нажмите, чтобы скопировать)</span></label>' +
