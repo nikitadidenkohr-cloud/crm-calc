@@ -208,7 +208,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     btn.type = 'button';
     btn.className = 'btn-calc';
     btn.style.cssText = 'width:auto;margin:0;padding:8px 16px;';
-    btn.textContent = '\u27a4 Отправить в этот чат';
+    btn.textContent = window.CRM_INLINE ? '\u27a4 Отправить в этот чат' : '\u27a4 Отправить в чат с клиентом';
     var note = document.createElement('div');
     note.style.cssText = 'font-size:13px;margin-top:4px;color:#555;';
     btn.onclick = function () {
@@ -220,9 +220,9 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
         if (!r || r.error || !r.code) { note.style.color = '#c62828'; note.textContent = (r && r.error) || 'Не сохранилось, попробуйте ещё раз'; return; }
         var ok = false;
         try {
-          if (tg && typeof tg.switchInlineQuery === 'function' && (!tg.isVersionAtLeast || tg.isVersionAtLeast('6.7'))) { tg.switchInlineQuery(r.code); ok = true; }
+          ok = crmSwitchInline(r.code);
         } catch (e) { ok = false; }
-        if (ok) { note.textContent = 'В чате нажмите на расчёт над полем ввода — он уйдёт клиенту'; return; }
+        if (ok) { note.textContent = window.CRM_INLINE ? 'В чате нажмите на расчёт над полем ввода — он уйдёт клиенту' : 'Выберите чат с клиентом и нажмите на расчёт над полем ввода — он уйдёт клиенту'; return; }
         note.style.color = '#c62828';
         note.textContent = 'Telegram не дал вернуться в чат (нужен инлайн-режим бота в @BotFather). Текст скопирован — вставьте вручную';
       }, function (e) {
@@ -250,6 +250,12 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   }
   window.crmInlineOffer = crmInlineOffer;
   var inlOf = { num: '', reqs: [], form: null, timer: null };
+  function crmSwitchInline(q) {
+    if (!tg || typeof tg.switchInlineQuery !== 'function' || (tg.isVersionAtLeast && !tg.isVersionAtLeast('6.7'))) return false;
+    if (window.CRM_INLINE) tg.switchInlineQuery(q);
+    else tg.switchInlineQuery(q, ['users']);
+    return true;
+  }
   function inlOfSum(parts) {
     var sym = window.CLI_SYM || {};
     return Object.keys(parts).map(function (cur) {
@@ -310,7 +316,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       '<div id="crmIoMiss" style="font-size:12px;color:#c62828;"></div>' +
       '<button type="button" class="btn-calc" id="crmIoSave" onclick="crmInlOf.save()">' + (inlOf.num ? 'Сохранить ' + opsEsc(inlOf.num) + ' и отправить в чат' : 'Выдать номер и отправить в чат') + '</button>' +
       '<div id="crmIoMsg" style="margin-top:4px;font-size:13px;"></div>' +
-      '<div class="help" style="margin-top:4px;">Номер выдаётся при сохранении. В чате над полем ввода появится «📝 Заявка» с этим номером — нажмите на неё, и она уйдёт клиенту. Бот сам привяжет её к сделке, поставит «ждёт подтверждения» и, если включено, отправит в канал. Клиенту на проверке заявка не уйдёт: бот её сразу удалит.</div>' +
+      '<div class="help" style="margin-top:4px;">Номер выдаётся при сохранении. Telegram вернёт в чат с клиентом или попросит его выбрать, над полем ввода появится «📝 Заявка» с этим номером — нажмите на неё, и она уйдёт клиенту. Бот сам привяжет её к сделке, поставит «ждёт подтверждения» и, если включено, отправит в канал. Клиенту на проверке заявка не уйдёт: бот её сразу удалит.</div>' +
       '</div>';
     window.crmInlOf.input();
   }
@@ -358,10 +364,10 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
         if (b) b.textContent = 'Сохранить ' + r.num + ' и отправить в чат';
         var ok = false;
         try {
-          if (tg && typeof tg.switchInlineQuery === 'function' && (!tg.isVersionAtLeast || tg.isVersionAtLeast('6.7'))) { tg.switchInlineQuery(r.num); ok = true; }
+          ok = crmSwitchInline(r.num);
         } catch (e) { ok = false; }
         inlOfNote((r.note ? r.note + '. ' : '') + (ok
-          ? 'Заявка ' + r.num + ' готова. В чате нажмите на неё над полем ввода — она уйдёт клиенту'
+          ? 'Заявка ' + r.num + ' готова. ' + (window.CRM_INLINE ? 'В чате' : 'Выберите чат с клиентом и в нём') + ' нажмите на неё над полем ввода — она уйдёт клиенту'
           : 'Заявка ' + r.num + ' сохранена, но Telegram не дал вернуться в чат. Наберите в чате с клиентом @crm_iznutri_bot ' + r.num), !ok);
       }, function (e) {
         if (b) b.disabled = false;
@@ -369,7 +375,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       });
     }
   };
-  if (window.CRM_INLINE) window.addEventListener('load', function () {
+  if (initData()) window.addEventListener('load', function () {
     var orig = window.copyText;
     if (typeof orig !== 'function') return;
     window.copyText = function (text, st) {
@@ -1530,9 +1536,49 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     }
   };
   var DEBT_PANEL = '<div class="card"><h3>Долг Юле</h3><div id="crmDebtMsg"></div><div id="crmDebtBody"></div></div>';
+  var REP_PANEL = '<div class="card"><h3>Расчёты</h3>' +
+    '<div class="help">Всё, что не вошло в короткий отчёт в группе: комиссия и удержание партнёра, переводы на РС и ЕТ по операциям, долги партнёра, Райф.</div>' +
+    '<label>С</label><input type="date" id="crmRepFrom"><label>По</label><input type="date" id="crmRepTo">' +
+    '<button type="button" class="btn-calc" onclick="crmRep.load()">Показать</button>' +
+    '<div id="crmRepMsg"></div><div id="crmRepBody" style="white-space:pre-wrap;font-size:13px;line-height:1.45;margin-top:8px;"></div>' +
+    '<button type="button" class="btn-calc" style="margin-top:10px;" onclick="crmCab.open(\'crmDebtPanel\')">Долг Юле</button></div>';
+  function repYesterday() { var d = new Date(Date.now() + 7 * 3600000 - 86400000); return d.toISOString().slice(0, 10); }
+  window.crmRep = {
+    openFor: function (from, to) {
+      var f = opsEl('crmRepFrom'), t = opsEl('crmRepTo');
+      if (t) t.value = to || t.value || repYesterday();
+      if (f) f.value = from || (t ? t.value : '');
+      window.crmRep.load();
+    },
+    load: function () {
+      var f = opsEl('crmRepFrom'), t = opsEl('crmRepTo'), msg = opsEl('crmRepMsg'), body = opsEl('crmRepBody');
+      if (!f || !t || !body) return;
+      if (!t.value) t.value = repYesterday();
+      if (!f.value || f.value > t.value) f.value = t.value;
+      if (msg) msg.innerHTML = '';
+      body.innerHTML = '<div class="help">Загружаю\u2026</div>';
+      crmFetch('/report/view', { from: f.value, to: t.value }, 'POST', function (r) {
+        if (!r || r.error) { body.innerHTML = ''; if (msg) msg.innerHTML = '<div class="error">' + opsEsc((r && r.error) || 'Нет ответа') + '</div>'; return; }
+        body.innerHTML = String(r.html || '') + (r.sentAt ? '<div class="help" style="margin-top:8px;">Отчёт в группу отправлен ' + opsEsc(r.sentAt) + '</div>' : '');
+      }, function (e) { body.innerHTML = ''; if (msg) msg.innerHTML = '<div class="error">Не загрузилось: ' + opsEsc(String((e && e.message) || e)) + '</div>'; });
+    }
+  };
+  function crmRepStart() {
+    var sp = '';
+    try { sp = String((tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || ''); } catch (e) { sp = ''; }
+    var m = /^rep_(\d{4})(\d{2})(\d{2})(?:_(\d{4})(\d{2})(\d{2}))?$/.exec(sp);
+    if (!m || crmRole() !== 'owner') return false;
+    var from = m[1] + '-' + m[2] + '-' + m[3], to = m[4] ? m[4] + '-' + m[5] + '-' + m[6] : from;
+    var f = opsEl('crmRepFrom'), t = opsEl('crmRepTo');
+    if (t) t.value = to;
+    if (f) f.value = from;
+    window.crmApp.show('cab');
+    window.crmCab.open('crmRepPanel');
+    return true;
+  }
   window.crmCab = {
     home: function () {
-      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel'].forEach(function (id) { var el = opsEl(id); if (el) el.style.display = 'none'; });
+      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel', 'crmRepPanel'].forEach(function (id) { var el = opsEl(id); if (el) el.style.display = 'none'; });
       var home = opsEl('crmCabHome');
       if (home) home.style.display = 'block';
       var adm = opsEl('crmCabAdmin');
@@ -1544,6 +1590,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmChPanel\')">Заявки и реквизиты</button>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmSecPanel\')">Разделы CRM</button>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmPrPanel\')">Акции</button>' +
+          '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmRepPanel\')">Расчёты за день</button>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmDebtPanel\')">Долг Юле</button>' +
           '<button type="button" class="btn-calc" id="crmPushBtn" onclick="crmCab.push()">Пуш в таблицу</button></div>'
         : (crmRole() === 'senior'
@@ -1581,7 +1628,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       if (crmRole() !== 'owner') return;
       var home = opsEl('crmCabHome');
       if (home) home.style.display = 'none';
-      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel'].forEach(function (x) { var el = opsEl(x); if (el) el.style.display = x === id ? 'block' : 'none'; });
+      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel', 'crmRepPanel'].forEach(function (x) { var el = opsEl(x); if (el) el.style.display = x === id ? 'block' : 'none'; });
       if (id === 'crmOpsPanel') window.crmOps.load();
       if (id === 'crmSecPanel') window.crmSec.load();
       if (id === 'crmStPanel') window.crmSt.load();
@@ -1589,6 +1636,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       if (id === 'crmChPanel') window.crmChannels.load();
       if (id === 'crmPrPanel') window.crmPromos.load();
       if (id === 'crmDebtPanel') window.crmDebt.load();
+      if (id === 'crmRepPanel') window.crmRep.openFor('', '');
     }
   };
   function crmRole() { return window.role === 'owner' ? 'owner' : (window.role === 'senior' ? 'senior' : 'operator'); }
@@ -1628,7 +1676,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       });
       var stub = opsEl('crmTab_stub');
       if (stub) stub.style.display = blocked ? 'block' : 'none';
-      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel'].forEach(function (id) { var el = opsEl(id); if (el && key !== 'cab') el.style.display = 'none'; });
+      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel', 'crmRepPanel'].forEach(function (id) { var el = opsEl(id); if (el && key !== 'cab') el.style.display = 'none'; });
       if (blocked) return;
       if (key === 'feed' && !(opts && opts.keep)) window.crmDeals.load();
       if (key === 'clients' && !(opts && opts.keep)) window.crmClients.load();
@@ -1735,7 +1783,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       d.id = x[0]; d.style.display = 'none'; d.innerHTML = x[1];
       app.appendChild(d);
     });
-    [['crmOpsPanel', OPS_PANEL], ['crmStPanel', ST_PANEL], ['crmRpPanel', RP_PANEL], ['crmChPanel', CH_PANEL], ['crmSecPanel', SEC_PANEL], ['crmPrPanel', PR_PANEL], ['crmDebtPanel', DEBT_PANEL]].forEach(function (x) {
+    [['crmOpsPanel', OPS_PANEL], ['crmStPanel', ST_PANEL], ['crmRpPanel', RP_PANEL], ['crmChPanel', CH_PANEL], ['crmSecPanel', SEC_PANEL], ['crmPrPanel', PR_PANEL], ['crmDebtPanel', DEBT_PANEL], ['crmRepPanel', REP_PANEL]].forEach(function (x) {
       var d = document.createElement('div');
       d.id = x[0]; d.style.display = 'none';
       d.innerHTML = '<button type="button" style="width:auto;margin:0 0 8px;padding:7px 14px;background:#ECE4F3;color:#2B3E2B;border-radius:999px;font-weight:700;" onclick="crmCab.home()">← Кабинет</button>' + x[1];
@@ -1763,7 +1811,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       origNav.apply(this, arguments);
       var b = opsEl('crmTabbar');
       if (b) b.style.display = 'flex';
-      if (!crmCurTab) window.crmApp.show(crmStartTab());
+      if (!crmCurTab && !crmRepStart()) window.crmApp.show(crmStartTab());
       else if (crmCurTab === 'cab') window.crmCab.home();
     };
   });
