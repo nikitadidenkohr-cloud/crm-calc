@@ -438,7 +438,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     if (name === 'loginFromClient' && ok) {
       var okL = ok, failL = fail;
       ok = function (res, u) {
-        try { window.crmSections = (res && res.sections) || {}; } catch (e) {}
+        try { window.crmSections = (res && res.sections) || {}; window.crmIsAdmin = !(res && res.admin === false); } catch (e) {}
         okL(res, u);
       };
       fail = function (e, u) {
@@ -907,14 +907,17 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       '<div id="crmDlChat" style="max-height:55vh;overflow-y:auto;">' + (chatSt.deal === dlDealId && chatSt.data ? chatBubbles(chatSt.data) : (msgs || '<div class="help">Сообщений пока нет</div>')) + '</div>' +
       '<div id="crmChReply" style="display:none;"></div><div id="crmChFileInfo" style="display:none;"></div>' +
       '<div style="display:flex;gap:6px;align-items:flex-end;margin-top:8px;">' +
-      '<label title="Прикрепить файл" style="flex:none;font-size:22px;cursor:pointer;padding:6px 2px;margin:0;">📎<input type="file" id="crmChFile" style="display:none;" onchange="crmChat.pick()"></label>' +
-      '<span title="Эмодзи" onclick="crmChat.panel(\'emoji\')" style="flex:none;font-size:22px;cursor:pointer;padding:6px 2px;">🙂</span>' +
-      '<span title="Стикеры" onclick="crmChat.panel(\'stickers\')" style="flex:none;font-size:22px;cursor:pointer;padding:6px 2px;">🎭</span>' +
+      '<span title="Прикрепить" onclick="crmChat.panel(\'attach\')" style="flex:none;font-size:22px;cursor:pointer;padding:6px 2px;">📎</span>' +
+      '<input type="file" id="crmChFile" accept="image/*,video/*" multiple style="display:none;" onchange="crmChat.pick(this,\'media\')">' +
+      '<input type="file" id="crmChCam" accept="image/*" capture="environment" style="display:none;" onchange="crmChat.pick(this,\'media\')">' +
+      '<input type="file" id="crmChDoc" multiple style="display:none;" onchange="crmChat.pick(this,\'doc\')">' +
+      '<input type="file" id="crmChAud" accept="audio/*" multiple style="display:none;" onchange="crmChat.pick(this,\'audio\')">' +
+      '<span title="Эмодзи и стикеры" onclick="crmChat.smile()" style="flex:none;font-size:22px;cursor:pointer;padding:6px 2px;">🙂</span>' +
       '<textarea id="crmDlReply" rows="2" placeholder="Сообщение…" onkeydown="crmChat.key(event)" style="flex:1;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:8px;font:inherit;resize:vertical;margin:0;"></textarea>' +
       '<button type="button" class="btn-calc" id="crmDlSendBtn" title="Отправить клиенту" onclick="crmDeals.send()" style="width:auto;flex:none;margin:0;padding:10px 14px;">➤</button></div>' +
       '<div id="crmChPanelBox"></div>' +
       '<div id="crmDlSendMsg" style="margin-top:4px;"></div>' +
-      '<div class="help" style="margin-top:4px;">Уходит от аккаунта обменника, как из Telegram: эмодзи, стикеры, файлы до 20 МБ. Нажмите на сообщение, чтобы ответить, поставить реакцию, изменить или удалить. На компьютере Enter — отправить, Shift+Enter — новая строка.</div></div>' +
+      '<div class="help" style="margin-top:4px;">Уходит от аккаунта обменника, как из Telegram. Файлы до 20 МБ: скрепка, перетаскивание или Ctrl+V. Нажмите на сообщение, чтобы ответить, поставить реакцию, изменить или удалить. На компьютере Enter — отправить, Shift+Enter — новая строка.</div></div>' +
       '<div class="card dl-offer"><h3 style="margin:0 0 6px;">Заявка клиенту</h3>' +
       '<div id="crmDlOffer"><div class="help">Загружаю заявку…</div></div></div>' +
       (hist ? '<div class="card dl-hist"><h3 style="margin:0 0 6px;">История статусов</h3>' + hist + '</div>' : '');
@@ -1145,7 +1148,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     send: function () {
       var ta = opsEl('crmDlReply'), m = opsEl('crmDlSendMsg'), btn = opsEl('crmDlSendBtn');
       if (!ta || !dlDealId) return;
-      var text = String(ta.value || '').trim(), file = chatSt.file, deal = dlDealId;
+      var text = String(ta.value || '').trim(), files = chatSt.files.slice(), deal = dlDealId;
       function note(t, bad) { if (m) { m.style.color = bad ? '#c62828' : '#2e7d32'; m.textContent = t || ''; } }
       if (chatSt.edit) {
         if (!text) { note('Пустой текст — удалите сообщение, если оно не нужно', true); return; }
@@ -1159,41 +1162,74 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
         }, function (e) { if (btn) btn.disabled = false; note('Не получилось: ' + String((e && e.message) || e), true); });
         return;
       }
-      if (!text && !file) { note('Напишите сообщение или прикрепите файл', true); return; }
+      if (!text && !files.length) { note('Напишите сообщение или прикрепите файл', true); return; }
       if (btn) btn.disabled = true;
-      note(file ? 'Отправляю файл…' : 'Отправляю…');
-      function go(fileData) {
-        var body = { id: deal, text: text, replyTo: chatSt.reply || '' };
-        if (fileData) body.file = fileData;
-        crmFetch('/crm/chat/send', body, 'POST', function (res) {
-          if (btn) btn.disabled = false;
-          if (res && res.error) { note(res.error, true); return; }
-          ta.value = '';
+      function fail(t) { if (btn) btn.disabled = false; note(t, true); chatComposerSync(); }
+      function post(body, next) {
+        crmFetch('/crm/chat/send', Object.assign({ id: deal, replyTo: chatSt.reply || '' }, body), 'POST', function (res) {
+          if (res && res.error) { fail(res.error); return; }
           chatSt.reply = '';
-          chatSt.file = null;
-          var fi = opsEl('crmChFile');
-          if (fi) fi.value = '';
-          chatComposerSync();
-          note((res && (res.warn || res.note)) || '', !!(res && (res.warn || res.note)));
-          window.crmChat.load(true);
-          window.crmDeals.open(deal, true);
-        }, function (e) { if (btn) btn.disabled = false; note('Не отправилось: ' + String((e && e.message) || e), true); });
+          next(res);
+        }, function (e) { fail('Не отправилось: ' + String((e && e.message) || e)); });
       }
-      if (!file) { go(null); return; }
-      try {
-        var fr = new FileReader();
-        fr.onload = function () { go({ name: file.name, mime: file.type || '', data: String(fr.result || '').split(',')[1] || '' }); };
-        fr.onerror = function () { if (btn) btn.disabled = false; note('Файл не прочитался — выберите его ещё раз', true); };
-        fr.readAsDataURL(file);
-      } catch (e) { if (btn) btn.disabled = false; note('Файл не прочитался — выберите его ещё раз', true); }
+      function done(res) {
+        if (btn) btn.disabled = false;
+        ta.value = '';
+        chatSt.reply = '';
+        chatComposerSync();
+        note((res && (res.warn || res.note)) || '', !!(res && (res.warn || res.note)));
+        window.crmChat.load(true);
+        window.crmDeals.open(deal, true);
+      }
+      if (!files.length) { note('Отправляю…'); post({ text: text }, done); return; }
+      var groups = chatGroups(files), total = files.length, n = 0, caption = text;
+      function nextGroup(last) {
+        var g = groups.shift();
+        if (!g) { done(last); return; }
+        var refs = [];
+        (function nextFile() {
+          var it = g[refs.length];
+          if (!it) {
+            var cap = caption;
+            post({ text: cap, media: refs }, function (res) {
+              caption = '';
+              ta.value = '';
+              chatSt.files = chatSt.files.filter(function (x) { return g.indexOf(x) < 0; });
+              nextGroup(res);
+            });
+            return;
+          }
+          n += 1;
+          note(total > 1 ? 'Загружаю файл ' + n + ' из ' + total + '…' : 'Загружаю файл…');
+          chatFileData(it, function (err, data) {
+            if (err) { fail(err); return; }
+            crmFetch('/crm/chat/upload', { id: deal, file: data }, 'POST', function (u) {
+              if (!u || u.error || !u.media) { fail((u && u.error) || 'Файл не загрузился'); return; }
+              refs.push(u.media);
+              nextFile();
+            }, function (e) { fail('Файл не загрузился: ' + String((e && e.message) || e)); });
+          });
+        })();
+      }
+      if (text.length > 1024) post({ text: text }, function () { caption = ''; ta.value = ''; nextGroup(null); });
+      else nextGroup(null);
     }
   };
   var CHAT_MAX = 20 * 1024 * 1024;
-  var chatSt = { deal: null, data: null, sig: '', reply: '', file: null, urls: {}, menu: '', edit: '', panel: '', sets: null, key: '', packs: {}, stNote: '', stTry: 0 };
+  var chatSt = { deal: null, data: null, sig: '', reply: '', files: [], asFile: false, smile: 'emoji', geoNote: '', urls: {}, menu: '', edit: '', panel: '', sets: null, key: '', packs: {}, stNote: '', stTry: 0 };
   var CHAT_REACT = ['👍', '❤', '🔥', '👏', '😁', '🎉', '🤝', '🙏', '👌', '🤔', '😢', '👎'];
-  var CHAT_EMOJI = '😀 😁 😂 🤣 😊 😇 🙂 😉 😍 😘 😎 🤗 🤔 😐 😅 😢 😭 😡 😱 🥳 😴 🤝 👍 👎 👌 🙏 👏 💪 👋 ✌️ 🤞 👀 ❤️ 🧡 💛 💚 💙 💜 🔥 ✨ ⭐ 🎉 🎁 🎄 ✅ ❌ ❗ ❓ ⚠️ ⏰ ⏳ 📍 📌 📎 📷 📞 💬 ✉️ 🔔 💰 💵 💶 💳 🏦 🏧 📈 📉 🧾 🛵 🚕 ✈️ 🏠 🏖 🌴 ☀️ 🌧 ☕ 🍜 🥭 🇻🇳 🇷🇺'.split(' ');
+  var CHAT_EMO = [["😀","Смайлы","😀 😃 😄 😁 😆 😅 🤣 😂 🙂 🙃 🫠 😉 😊 😇 🥰 😍 🤩 😘 😗 ☺️ 😚 😙 🥲 😋 😛 😜 🤪 😝 🤑 🤗 🤭 🫢 🫣 🤫 🤔 🫡 🤐 🤨 😐 😑 😶 🫥 😶‍🌫️ 😏 😒 🙄 😬 😮‍💨 🤥 🫨 😌 😔 😪 🤤 😴 😷 🤒 🤕 🤢 🤮 🤧 🥵 🥶 🥴 😵 😵‍💫 🤯 🤠 🥳 🥸 😎 🤓 🧐 😕 🫤 😟 🙁 ☹️ 😮 😯 😲 😳 🥺 🥹 😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱 😤 😡 😠 🤬 😈 👿 💀 ☠️ 💩 🤡 👹 👺 👻 👽 👾 🤖 😺 😸 😹 😻 😼 😽 🙀 😿 😾 🙈 🙉 🙊 💌 💘 💝 💖 💗 💓 💞 💕 💟 ❣️ 💔 ❤️‍🔥 ❤️‍🩹 ❤️ 🩷 🧡 💛 💚 💙 🩵 💜 🤎 🖤 🩶 🤍 💋 💯 💢 💥 💫 💦 💨 🕳️ 💬 👁️‍🗨️ 🗨️ 🗯️ 💭 💤"],
+    ["👋","Люди и жесты","👋 🤚 🖐️ ✋ 🖖 🫱 🫲 🫳 🫴 🫷 🫸 👌 🤌 🤏 ✌️ 🤞 🫰 🤟 🤘 🤙 👈 👉 👆 🖕 👇 ☝️ 🫵 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 🫶 👐 🤲 🤝 🙏 ✍️ 💅 🤳 💪 🦾 🦿 🦵 🦶 👂 🦻 👃 🧠 🫀 🫁 🦷 🦴 👀 👁️ 👅 👄 🫦 👶 🧒 👦 👧 🧑 👱 👨 🧔 🧔‍♂️ 🧔‍♀️ 👨‍🦰 👨‍🦱 👨‍🦳 👨‍🦲 👩 👩‍🦰 🧑‍🦰 👩‍🦱 🧑‍🦱 👩‍🦳 🧑‍🦳 👩‍🦲 🧑‍🦲 👱‍♀️ 👱‍♂️ 🧓 👴 👵 🙍 🙍‍♂️ 🙍‍♀️ 🙎 🙎‍♂️ 🙎‍♀️ 🙅 🙅‍♂️ 🙅‍♀️ 🙆 🙆‍♂️ 🙆‍♀️ 💁 💁‍♂️ 💁‍♀️ 🙋 🙋‍♂️ 🙋‍♀️ 🧏 🧏‍♂️ 🧏‍♀️ 🙇 🙇‍♂️ 🙇‍♀️ 🤦 🤦‍♂️ 🤦‍♀️ 🤷 🤷‍♂️ 🤷‍♀️ 🧑‍⚕️ 👨‍⚕️ 👩‍⚕️ 🧑‍🎓 👨‍🎓 👩‍🎓 🧑‍🏫 👨‍🏫 👩‍🏫 🧑‍⚖️ 👨‍⚖️ 👩‍⚖️ 🧑‍🌾 👨‍🌾 👩‍🌾 🧑‍🍳 👨‍🍳 👩‍🍳 🧑‍🔧 👨‍🔧 👩‍🔧 🧑‍🏭 👨‍🏭 👩‍🏭 🧑‍💼 👨‍💼 👩‍💼 🧑‍🔬 👨‍🔬 👩‍🔬 🧑‍💻 👨‍💻 👩‍💻 🧑‍🎤 👨‍🎤 👩‍🎤 🧑‍🎨 👨‍🎨 👩‍🎨 🧑‍✈️ 👨‍✈️ 👩‍✈️ 🧑‍🚀 👨‍🚀 👩‍🚀 🧑‍🚒 👨‍🚒 👩‍🚒 👮 👮‍♂️ 👮‍♀️ 🕵️ 🕵️‍♂️ 🕵️‍♀️ 💂 💂‍♂️ 💂‍♀️ 🥷 👷 👷‍♂️ 👷‍♀️ 🫅 🤴 👸 👳 👳‍♂️ 👳‍♀️ 👲 🧕 🤵 🤵‍♂️ 🤵‍♀️ 👰 👰‍♂️ 👰‍♀️ 🤰 🫃 🫄 🤱 👩‍🍼 👨‍🍼 🧑‍🍼 👼 🎅 🤶 🧑‍🎄 🦸 🦸‍♂️ 🦸‍♀️ 🦹 🦹‍♂️ 🦹‍♀️ 🧙 🧙‍♂️ 🧙‍♀️ 🧚 🧚‍♂️ 🧚‍♀️ 🧛 🧛‍♂️ 🧛‍♀️ 🧜 🧜‍♂️ 🧜‍♀️ 🧝 🧝‍♂️ 🧝‍♀️ 🧞 🧞‍♂️ 🧞‍♀️ 🧟 🧟‍♂️ 🧟‍♀️ 🧌 💆 💆‍♂️ 💆‍♀️ 💇 💇‍♂️ 💇‍♀️ 🚶 🚶‍♂️ 🚶‍♀️ 🧍 🧍‍♂️ 🧍‍♀️ 🧎 🧎‍♂️ 🧎‍♀️ 🧑‍🦯 👨‍🦯 👩‍🦯 🧑‍🦼 👨‍🦼 👩‍🦼 🧑‍🦽 👨‍🦽 👩‍🦽 🏃 🏃‍♂️ 🏃‍♀️ 💃 🕺 🕴️ 👯 👯‍♂️ 👯‍♀️ 🧖 🧖‍♂️ 🧖‍♀️ 🧗 🧗‍♂️ 🧗‍♀️ 🤺 🏇 ⛷️ 🏂 🏌️ 🏌️‍♂️ 🏌️‍♀️ 🏄 🏄‍♂️ 🏄‍♀️ 🚣 🚣‍♂️ 🚣‍♀️ 🏊 🏊‍♂️ 🏊‍♀️ ⛹️ ⛹️‍♂️ ⛹️‍♀️ 🏋️ 🏋️‍♂️ 🏋️‍♀️ 🚴 🚴‍♂️ 🚴‍♀️ 🚵 🚵‍♂️ 🚵‍♀️ 🤸 🤸‍♂️ 🤸‍♀️ 🤼 🤼‍♂️ 🤼‍♀️ 🤽 🤽‍♂️ 🤽‍♀️ 🤾 🤾‍♂️ 🤾‍♀️ 🤹 🤹‍♂️ 🤹‍♀️ 🧘 🧘‍♂️ 🧘‍♀️ 🛀 🛌 🧑‍🤝‍🧑 👭 👫 👬 💏 👩‍❤️‍💋‍👨 👨‍❤️‍💋‍👨 👩‍❤️‍💋‍👩 💑 👩‍❤️‍👨 👨‍❤️‍👨 👩‍❤️‍👩 👨‍👩‍👦 👨‍👩‍👧 👨‍👩‍👧‍👦 👨‍👩‍👦‍👦 👨‍👩‍👧‍👧 👨‍👨‍👦 👨‍👨‍👧 👨‍👨‍👧‍👦 👨‍👨‍👦‍👦 👨‍👨‍👧‍👧 👩‍👩‍👦 👩‍👩‍👧 👩‍👩‍👧‍👦 👩‍👩‍👦‍👦 👩‍👩‍👧‍👧 👨‍👦 👨‍👦‍👦 👨‍👧 👨‍👧‍👦 👨‍👧‍👧 👩‍👦 👩‍👦‍👦 👩‍👧 👩‍👧‍👦 👩‍👧‍👧 🗣️ 👤 👥 🫂 👪 👣"],
+    ["🐻","Животные и природа","🐵 🐒 🦍 🦧 🐶 🐕 🦮 🐕‍🦺 🐩 🐺 🦊 🦝 🐱 🐈 🐈‍⬛ 🦁 🐯 🐅 🐆 🐴 🫎 🫏 🐎 🦄 🦓 🦌 🦬 🐮 🐂 🐃 🐄 🐷 🐖 🐗 🐽 🐏 🐑 🐐 🐪 🐫 🦙 🦒 🐘 🦣 🦏 🦛 🐭 🐁 🐀 🐹 🐰 🐇 🐿️ 🦫 🦔 🦇 🐻 🐻‍❄️ 🐨 🐼 🦥 🦦 🦨 🦘 🦡 🐾 🦃 🐔 🐓 🐣 🐤 🐥 🐦 🐧 🕊️ 🦅 🦆 🦢 🦉 🦤 🪶 🦩 🦚 🦜 🪽 🐦‍⬛ 🪿 🐸 🐊 🐢 🦎 🐍 🐲 🐉 🦕 🦖 🐳 🐋 🐬 🦭 🐟 🐠 🐡 🦈 🐙 🐚 🪸 🪼 🦀 🦞 🦐 🦑 🦪 🐌 🦋 🐛 🐜 🐝 🪲 🐞 🦗 🪳 🕷️ 🕸️ 🦂 🦟 🪰 🪱 🦠 💐 🌸 💮 🪷 🏵️ 🌹 🥀 🌺 🌻 🌼 🌷 🪻 🌱 🪴 🌲 🌳 🌴 🌵 🌾 🌿 ☘️ 🍀 🍁 🍂 🍃 🪹 🪺 🍄"],
+    ["🍔","Еда и напитки","🍇 🍈 🍉 🍊 🍋 🍌 🍍 🥭 🍎 🍏 🍐 🍑 🍒 🍓 🫐 🥝 🍅 🫒 🥥 🥑 🍆 🥔 🥕 🌽 🌶️ 🫑 🥒 🥬 🥦 🧄 🧅 🥜 🫘 🌰 🫚 🫛 🍞 🥐 🥖 🫓 🥨 🥯 🥞 🧇 🧀 🍖 🍗 🥩 🥓 🍔 🍟 🍕 🌭 🥪 🌮 🌯 🫔 🥙 🧆 🥚 🍳 🥘 🍲 🫕 🥣 🥗 🍿 🧈 🧂 🥫 🍱 🍘 🍙 🍚 🍛 🍜 🍝 🍠 🍢 🍣 🍤 🍥 🥮 🍡 🥟 🥠 🥡 🍦 🍧 🍨 🍩 🍪 🎂 🍰 🧁 🥧 🍫 🍬 🍭 🍮 🍯 🍼 🥛 ☕ 🫖 🍵 🍶 🍾 🍷 🍸 🍹 🍺 🍻 🥂 🥃 🫗 🥤 🧋 🧃 🧉 🧊 🥢 🍽️ 🍴 🥄 🔪 🫙 🏺"],
+    ["⚽","Активность","🎃 🎄 🎆 🎇 🧨 ✨ 🎈 🎉 🎊 🎋 🎍 🎎 🎏 🎐 🎑 🧧 🎀 🎁 🎗️ 🎟️ 🎫 🎖️ 🏆 🏅 🥇 🥈 🥉 ⚽ ⚾ 🥎 🏀 🏐 🏈 🏉 🎾 🥏 🎳 🏏 🏑 🏒 🥍 🏓 🏸 🥊 🥋 🥅 ⛳ ⛸️ 🎣 🤿 🎽 🎿 🛷 🥌 🎯 🪀 🪁 🔫 🎱 🔮 🪄 🎮 🕹️ 🎰 🎲 🧩 🧸 🪅 🪩 🪆 ♠️ ♥️ ♦️ ♣️ ♟️ 🃏 🀄 🎴 🎭 🖼️ 🎨 🧵 🪡 🧶 🪢"],
+    ["🚕","Путешествия и места","🌍 🌎 🌏 🌐 🗺️ 🗾 🧭 🏔️ ⛰️ 🌋 🗻 🏕️ 🏖️ 🏜️ 🏝️ 🏞️ 🏟️ 🏛️ 🏗️ 🧱 🪨 🪵 🛖 🏘️ 🏚️ 🏠 🏡 🏢 🏣 🏤 🏥 🏦 🏨 🏩 🏪 🏫 🏬 🏭 🏯 🏰 💒 🗼 🗽 ⛪ 🕌 🛕 🕍 ⛩️ 🕋 ⛲ ⛺ 🌁 🌃 🏙️ 🌄 🌅 🌆 🌇 🌉 ♨️ 🎠 🛝 🎡 🎢 💈 🎪 🚂 🚃 🚄 🚅 🚆 🚇 🚈 🚉 🚊 🚝 🚞 🚋 🚌 🚍 🚎 🚐 🚑 🚒 🚓 🚔 🚕 🚖 🚗 🚘 🚙 🛻 🚚 🚛 🚜 🏎️ 🏍️ 🛵 🦽 🦼 🛺 🚲 🛴 🛹 🛼 🚏 🛣️ 🛤️ 🛢️ ⛽ 🛞 🚨 🚥 🚦 🛑 🚧 ⚓ 🛟 ⛵ 🛶 🚤 🛳️ ⛴️ 🛥️ 🚢 ✈️ 🛩️ 🛫 🛬 🪂 💺 🚁 🚟 🚠 🚡 🛰️ 🚀 🛸 🛎️ 🧳 ⌛ ⏳ ⌚ ⏰ ⏱️ ⏲️ 🕰️ 🕛 🕧 🕐 🕜 🕑 🕝 🕒 🕞 🕓 🕟 🕔 🕠 🕕 🕡 🕖 🕢 🕗 🕣 🕘 🕤 🕙 🕥 🕚 🕦 🌑 🌒 🌓 🌔 🌕 🌖 🌗 🌘 🌙 🌚 🌛 🌜 🌡️ ☀️ 🌝 🌞 🪐 ⭐ 🌟 🌠 🌌 ☁️ ⛅ ⛈️ 🌤️ 🌥️ 🌦️ 🌧️ 🌨️ 🌩️ 🌪️ 🌫️ 🌬️ 🌀 🌈 🌂 ☂️ ☔ ⛱️ ⚡ ❄️ ☃️ ⛄ ☄️ 🔥 💧 🌊"],
+    ["💡","Предметы","👓 🕶️ 🥽 🥼 🦺 👔 👕 👖 🧣 🧤 🧥 🧦 👗 👘 🥻 🩱 🩲 🩳 👙 👚 🪭 👛 👜 👝 🛍️ 🎒 🩴 👞 👟 🥾 🥿 👠 👡 🩰 👢 🪮 👑 👒 🎩 🎓 🧢 🪖 ⛑️ 📿 💄 💍 💎 🔇 🔈 🔉 🔊 📢 📣 📯 🔔 🔕 🎼 🎵 🎶 🎙️ 🎚️ 🎛️ 🎤 🎧 📻 🎷 🎺 🪗 🎸 🎹 🎻 🪕 🥁 🪘 🪇 🪈 📱 📲 ☎️ 📞 📟 📠 🔋 🪫 🔌 💻 🖥️ 🖨️ ⌨️ 🖱️ 🖲️ 💽 💾 💿 📀 🧮 🎥 🎞️ 📽️ 🎬 📺 📷 📸 📹 📼 🔍 🔎 🕯️ 💡 🔦 🏮 🪔 📔 📕 📖 📗 📘 📙 📚 📓 📒 📃 📜 📄 📰 🗞️ 📑 🔖 🏷️ 🪙 💰 💴 💵 💶 💷 💸 💳 🧾 💹 ✉️ 📧 📨 📩 📤 📥 📦 📫 📪 📬 📭 📮 🗳️ ✏️ ✒️ 🖋️ 🖊️ 🖌️ 🖍️ 📝 💼 📁 📂 🗂️ 📅 📆 🗒️ 🗓️ 📇 📈 📉 📊 📋 📌 📍 📎 🖇️ 📏 📐 ✂️ 🗃️ 🗄️ 🗑️ 🔒 🔓 🔏 🔐 🔑 🗝️ 🔨 🪓 ⛏️ ⚒️ 🛠️ 🗡️ ⚔️ 💣 🪃 🏹 🛡️ 🪚 🔧 🪛 🔩 ⚙️ 🗜️ ⚖️ 🦯 🔗 ⛓️ 🪝 🧰 🧲 🪜 ⚗️ 🧪 🧫 🧬 🔬 🔭 📡 💉 🩸 💊 🩹 🩼 🩺 🩻 🚪 🛗 🪞 🪟 🛏️ 🛋️ 🪑 🚽 🪠 🚿 🛁 🪤 🪒 🧴 🧷 🧹 🧺 🧻 🪣 🧼 🫧 🪥 🧽 🧯 🛒 🚬 ⚰️ 🪦 ⚱️ 🧿 🪬 🗿 🪧 🪪"],
+    ["❤️","Символы","🏧 🚮 🚰 ♿ 🚹 🚺 🚻 🚼 🚾 🛂 🛃 🛄 🛅 ⚠️ 🚸 ⛔ 🚫 🚳 🚭 🚯 🚱 🚷 📵 🔞 ☢️ ☣️ ⬆️ ↗️ ➡️ ↘️ ⬇️ ↙️ ⬅️ ↖️ ↕️ ↔️ ↩️ ↪️ ⤴️ ⤵️ 🔃 🔄 🔙 🔚 🔛 🔜 🔝 🛐 ⚛️ 🕉️ ✡️ ☸️ ☯️ ✝️ ☦️ ☪️ ☮️ 🕎 🔯 🪯 ♈ ♉ ♊ ♋ ♌ ♍ ♎ ♏ ♐ ♑ ♒ ♓ ⛎ 🔀 🔁 🔂 ▶️ ⏩ ⏭️ ⏯️ ◀️ ⏪ ⏮️ 🔼 ⏫ 🔽 ⏬ ⏸️ ⏹️ ⏺️ ⏏️ 🎦 🔅 🔆 📶 🛜 📳 📴 ♀️ ♂️ ⚧️ ✖️ ➕ ➖ ➗ 🟰 ♾️ ‼️ ⁉️ ❓ ❔ ❕ ❗ 〰️ 💱 💲 ⚕️ ♻️ ⚜️ 🔱 📛 🔰 ⭕ ✅ ☑️ ✔️ ❌ ❎ ➰ ➿ 〽️ ✳️ ✴️ ❇️ ©️ ®️ ™️ #️⃣ *️⃣ 0️⃣ 1️⃣ 2️⃣ 3️⃣ 4️⃣ 5️⃣ 6️⃣ 7️⃣ 8️⃣ 9️⃣ 🔟 🔠 🔡 🔢 🔣 🔤 🅰️ 🆎 🅱️ 🆑 🆒 🆓 ℹ️ 🆔 Ⓜ️ 🆕 🆖 🅾️ 🆗 🅿️ 🆘 🆙 🆚 🈁 🈂️ 🈷️ 🈶 🈯 🉐 🈹 🈚 🈲 🉑 🈸 🈴 🈳 ㊗️ ㊙️ 🈺 🈵 🔴 🟠 🟡 🟢 🔵 🟣 🟤 ⚫ ⚪ 🟥 🟧 🟨 🟩 🟦 🟪 🟫 ⬛ ⬜ ◼️ ◻️ ◾ ◽ ▪️ ▫️ 🔶 🔷 🔸 🔹 🔺 🔻 💠 🔘 🔳 🔲"],
+    ["🏳️","Флаги","🏁 🚩 🎌 🏴 🏳️ 🏳️‍🌈 🏳️‍⚧️ 🏴‍☠️ 🇦🇨 🇦🇩 🇦🇪 🇦🇫 🇦🇬 🇦🇮 🇦🇱 🇦🇲 🇦🇴 🇦🇶 🇦🇷 🇦🇸 🇦🇹 🇦🇺 🇦🇼 🇦🇽 🇦🇿 🇧🇦 🇧🇧 🇧🇩 🇧🇪 🇧🇫 🇧🇬 🇧🇭 🇧🇮 🇧🇯 🇧🇱 🇧🇲 🇧🇳 🇧🇴 🇧🇶 🇧🇷 🇧🇸 🇧🇹 🇧🇻 🇧🇼 🇧🇾 🇧🇿 🇨🇦 🇨🇨 🇨🇩 🇨🇫 🇨🇬 🇨🇭 🇨🇮 🇨🇰 🇨🇱 🇨🇲 🇨🇳 🇨🇴 🇨🇵 🇨🇷 🇨🇺 🇨🇻 🇨🇼 🇨🇽 🇨🇾 🇨🇿 🇩🇪 🇩🇬 🇩🇯 🇩🇰 🇩🇲 🇩🇴 🇩🇿 🇪🇦 🇪🇨 🇪🇪 🇪🇬 🇪🇭 🇪🇷 🇪🇸 🇪🇹 🇪🇺 🇫🇮 🇫🇯 🇫🇰 🇫🇲 🇫🇴 🇫🇷 🇬🇦 🇬🇧 🇬🇩 🇬🇪 🇬🇫 🇬🇬 🇬🇭 🇬🇮 🇬🇱 🇬🇲 🇬🇳 🇬🇵 🇬🇶 🇬🇷 🇬🇸 🇬🇹 🇬🇺 🇬🇼 🇬🇾 🇭🇰 🇭🇲 🇭🇳 🇭🇷 🇭🇹 🇭🇺 🇮🇨 🇮🇩 🇮🇪 🇮🇱 🇮🇲 🇮🇳 🇮🇴 🇮🇶 🇮🇷 🇮🇸 🇮🇹 🇯🇪 🇯🇲 🇯🇴 🇯🇵 🇰🇪 🇰🇬 🇰🇭 🇰🇮 🇰🇲 🇰🇳 🇰🇵 🇰🇷 🇰🇼 🇰🇾 🇰🇿 🇱🇦 🇱🇧 🇱🇨 🇱🇮 🇱🇰 🇱🇷 🇱🇸 🇱🇹 🇱🇺 🇱🇻 🇱🇾 🇲🇦 🇲🇨 🇲🇩 🇲🇪 🇲🇫 🇲🇬 🇲🇭 🇲🇰 🇲🇱 🇲🇲 🇲🇳 🇲🇴 🇲🇵 🇲🇶 🇲🇷 🇲🇸 🇲🇹 🇲🇺 🇲🇻 🇲🇼 🇲🇽 🇲🇾 🇲🇿 🇳🇦 🇳🇨 🇳🇪 🇳🇫 🇳🇬 🇳🇮 🇳🇱 🇳🇴 🇳🇵 🇳🇷 🇳🇺 🇳🇿 🇴🇲 🇵🇦 🇵🇪 🇵🇫 🇵🇬 🇵🇭 🇵🇰 🇵🇱 🇵🇲 🇵🇳 🇵🇷 🇵🇸 🇵🇹 🇵🇼 🇵🇾 🇶🇦 🇷🇪 🇷🇴 🇷🇸 🇷🇺 🇷🇼 🇸🇦 🇸🇧 🇸🇨 🇸🇩 🇸🇪 🇸🇬 🇸🇭 🇸🇮 🇸🇯 🇸🇰 🇸🇱 🇸🇲 🇸🇳 🇸🇴 🇸🇷 🇸🇸 🇸🇹 🇸🇻 🇸🇽 🇸🇾 🇸🇿 🇹🇦 🇹🇨 🇹🇩 🇹🇫 🇹🇬 🇹🇭 🇹🇯 🇹🇰 🇹🇱 🇹🇲 🇹🇳 🇹🇴 🇹🇷 🇹🇹 🇹🇻 🇹🇼 🇹🇿 🇺🇦 🇺🇬 🇺🇲 🇺🇳 🇺🇸 🇺🇾 🇺🇿 🇻🇦 🇻🇨 🇻🇪 🇻🇬 🇻🇮 🇻🇳 🇻🇺 🇼🇫 🇼🇸 🇽🇰 🇾🇪 🇾🇹 🇿🇦 🇿🇲 🇿🇼 🏴󠁧󠁢󠁥󠁮󠁧󠁿 🏴󠁧󠁢󠁳󠁣󠁴󠁿 🏴󠁧󠁢󠁷󠁬󠁳󠁿"]];
+  var CHAT_EMO_DEF = '👍 🙏 😊 🤝 ✅ 👌 😉 🔥 ❤️ 😂 🎉 👋 💵 📍 ⏰ 🙂'.split(' ');
   var CHAT_ACT = { edit: 'правка', delete: 'удаление', react: 'реакция' };
-  var CHAT_LABEL = { photo: '🖼 фото', video: '🎬 видео', voice: '🎤 голосовое', video_note: '⏺ кружок', sticker: '🎭 стикер', animation: '🎞 GIF', audio: '🎵 аудио', document: '📎 файл' };
+  var CHAT_LABEL = { photo: '🖼 фото', video: '🎬 видео', voice: '🎤 голосовое', video_note: '⏺ кружок', sticker: '🎭 стикер', animation: '🎞 GIF', audio: '🎵 аудио', document: '📎 файл', location: '📍 геопозиция', contact: '👤 контакт' };
   function chatLinkify(t) {
     return String(t).replace(/https?:\/\/[^\s<]+/g, function (u) { return '<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>'; });
   }
@@ -1209,6 +1245,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   }
   function chatMediaHtml(md) {
     if (!md) return '';
+    if (md.type === 'location' || md.type === 'contact') return '<div style="color:#777;">' + opsEsc(chatMediaLabel(md)) + '</div>';
     if (!md.path) return '<div style="color:#777;">' + opsEsc(chatMediaLabel(md)) + ' — не сохранён, откройте в Telegram</div>';
     return '<div data-mpath="' + opsEsc(md.path) + '" data-mtype="' + opsEsc(md.type) + '" data-mname="' + opsEsc(md.name || '') + '" data-mmime="' + opsEsc(md.mime || '') + '" style="margin:2px 0;color:#777;">' + opsEsc(chatMediaLabel(md)) + '</div>';
   }
@@ -1253,36 +1290,184 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     return out;
   }
   function chatErr(t) { var m = opsEl('crmDlSendMsg'); if (m) { m.style.color = '#c62828'; m.textContent = t || ''; } }
+  function chatEmoGet() {
+    try { return JSON.parse(window.localStorage.getItem('crmEmo') || '{}') || {}; } catch (e) { return {}; }
+  }
+  function chatEmoUsed(e) {
+    try {
+      var o = chatEmoGet();
+      o[e] = [((o[e] || [])[0] || 0) + 1, Date.now()];
+      var keys = Object.keys(o).sort(function (a, b) { return o[b][1] - o[a][1]; }).slice(0, 120), out = {};
+      keys.forEach(function (k) { out[k] = o[k]; });
+      window.localStorage.setItem('crmEmo', JSON.stringify(out));
+    } catch (x) {}
+  }
+  function chatEmoRecent() {
+    var o = chatEmoGet(), list = Object.keys(o).sort(function (a, b) { return (o[b][0] - o[a][0]) || (o[b][1] - o[a][1]); });
+    CHAT_EMO_DEF.forEach(function (e) { if (list.indexOf(e) < 0) list.push(e); });
+    return list.slice(0, 32);
+  }
+  function chatEmoGrid(list) {
+    return '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(38px,1fr));">' + list.map(function (e) {
+      return '<span data-e="' + e + '" style="cursor:pointer;font-size:24px;line-height:38px;height:38px;text-align:center;overflow:hidden;">' + e + '</span>';
+    }).join('') + '</div>';
+  }
+  function chatStripBtn(on, click, title, inner) {
+    return '<span title="' + opsEsc(title) + '" onclick="' + click + '" style="flex:none;cursor:pointer;min-width:34px;height:34px;padding:0 5px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;font-size:20px;border-radius:9px;' + (on ? 'background:#e8efc6;' : '') + '">' + inner + '</span>';
+  }
+  function chatSmileHtml() {
+    var emo = chatSt.panel === 'emoji', strip, body, pack = chatSt.packs[chatSt.key] || null;
+    if (emo) {
+      strip = chatStripBtn(false, "crmChat.emoTo(-1)", 'Часто используемые', '🕘') + CHAT_EMO.map(function (c, i) { return chatStripBtn(false, 'crmChat.emoTo(' + i + ')', c[1], c[0]); }).join('');
+      var head = function (id, t) { return '<div id="' + id + '" style="font-size:12px;font-weight:700;color:#8a8f98;padding:8px 6px 4px;">' + t + '</div>'; };
+      body = head('crmEmoS_r', 'Часто используемые') + chatEmoGrid(chatEmoRecent()) + CHAT_EMO.map(function (c, i) {
+        return '<div style="content-visibility:auto;contain-intrinsic-size:auto 900px;">' + head('crmEmoS_' + i, c[1]) + chatEmoGrid(c[2].split(' ')) + '</div>';
+      }).join('');
+    } else {
+      strip = (chatSt.sets || []).map(function (x) {
+        var p = chatSt.packs[x.key], f = p && p[0] && p[0].thumb ? p[0] : null;
+        var inner = x.key === 'recent' ? '🕘' : (x.key === 'faved' ? '⭐' : (f ? '<img src="data:' + opsEsc(f.mime || 'image/webp') + ';base64,' + opsEsc(f.thumb) + '" alt="" style="max-width:28px;max-height:28px;">'
+          : '<span style="font-size:12px;white-space:nowrap;color:#555;">' + opsEsc(String(x.title).slice(0, 14)) + '</span>'));
+        return chatStripBtn(x.key === chatSt.key, "crmChat.pack('" + opsEsc(x.key) + "')", x.title, inner);
+      }).join('');
+      var cur = (chatSt.sets || []).filter(function (x) { return x.key === chatSt.key; })[0];
+      body = (cur ? '<div style="font-size:12px;font-weight:700;color:#8a8f98;padding:8px 6px 4px;">' + opsEsc(cur.title) + '</div>' : '') +
+        (chatSt.stNote ? '<div class="help" style="margin:0;">' + opsEsc(chatSt.stNote) + '</div>' : '') +
+        (pack ? (pack.length ? '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:4px;">' + pack.map(function (x) {
+          return '<div onclick="crmChat.sticker(\'' + opsEsc(x.id) + '\')" title="' + opsEsc(x.emoji || '') + '" style="cursor:pointer;height:72px;display:flex;align-items:center;justify-content:center;">' +
+            (x.thumb ? '<img src="data:' + opsEsc(x.mime || 'image/webp') + ';base64,' + opsEsc(x.thumb) + '" alt="' + opsEsc(x.emoji || '') + '" style="max-width:68px;max-height:68px;">' : '<span style="font-size:32px;">' + opsEsc(x.emoji || '🎭') + '</span>') + '</div>';
+        }).join('') + '</div>' : (chatSt.stNote ? '' : '<div class="help" style="margin:0;">Здесь пусто — выберите другой набор</div>')) : '');
+    }
+    var tab = function (k, t) { var on = chatSt.panel === k; return '<span onclick="crmChat.panel(\'' + k + '\',true)" style="cursor:pointer;padding:6px 14px;border-radius:14px;font-size:13px;font-weight:700;' + (on ? 'background:#e8efc6;color:#2B3E2B;' : 'color:#8a8f98;') + '">' + t + '</span>'; };
+    return '<div style="border:1px solid #ddd;border-radius:12px;margin-top:6px;background:#fff;overflow:hidden;">' +
+      '<div style="display:flex;gap:2px;overflow-x:auto;padding:5px 6px;border-bottom:1px solid #eee;">' + strip + '</div>' +
+      '<div id="crmChScroll"' + (emo ? ' onclick="crmChat.emoClick(event)"' : '') + ' style="position:relative;height:270px;overflow-y:auto;padding:0 6px 6px;">' + body + '</div>' +
+      '<div style="display:flex;justify-content:center;gap:6px;padding:5px;border-top:1px solid #eee;">' + tab('emoji', 'Эмодзи') + tab('stickers', 'Стикеры') + '</div></div>';
+  }
+  function chatAttachHtml() {
+    var row = function (icon, t, click) {
+      return '<div onclick="' + click + '" style="display:flex;align-items:center;gap:12px;padding:10px 12px;cursor:pointer;font-size:15px;"><span style="font-size:20px;width:26px;text-align:center;">' + icon + '</span>' + t + '</div>';
+    };
+    return '<div style="border:1px solid #ddd;border-radius:12px;margin-top:6px;background:#fff;overflow:hidden;">' +
+      row('🖼', 'Фото или видео', "crmChat.choose('crmChFile')") +
+      (pcPlatform() ? '' : row('📷', 'Снять на камеру', "crmChat.choose('crmChCam')")) +
+      row('📄', 'Файл', "crmChat.choose('crmChDoc')") +
+      row('🎵', 'Музыка', "crmChat.choose('crmChAud')") +
+      row('📍', 'Геопозиция', "crmChat.panel('geo')") +
+      row('👤', 'Контакт', "crmChat.panel('contact')") + '</div>';
+  }
+  function chatGeoHtml() {
+    var b = 'width:auto;margin:0;padding:8px 12px;font-size:13px;background:#eee;color:#333;';
+    return '<div style="border:1px solid #ddd;border-radius:12px;margin-top:6px;background:#fff;padding:10px;">' +
+      '<div style="display:flex;gap:6px;"><input type="text" id="crmGeoQ" placeholder="Ссылка Google Карт или координаты" onkeydown="if(event.key===\'Enter\')crmChat.geoFind()" style="flex:1;min-width:0;margin:0;">' +
+      '<button type="button" style="' + b + '" onclick="crmChat.geoFind()">Найти</button></div>' +
+      '<div style="position:relative;margin-top:8px;"><div id="crmGeoMap" style="height:260px;border-radius:10px;background:#eef1ea;"></div>' +
+      '<div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-100%);font-size:34px;line-height:1;pointer-events:none;z-index:1000;">📍</div></div>' +
+      '<div style="display:flex;gap:6px;margin-top:8px;"><button type="button" style="' + b + '" onclick="crmChat.geoMe()">Где я сейчас</button>' +
+      '<button type="button" class="btn-calc" style="flex:1;margin:0;" onclick="crmChat.geoSend()">Отправить эту точку</button></div>' +
+      '<div id="crmGeoNote" class="help" style="margin:6px 0 0;">Двигайте карту: уйдёт точка под меткой</div></div>';
+  }
+  function chatContactHtml() {
+    return '<div style="border:1px solid #ddd;border-radius:12px;margin-top:6px;background:#fff;padding:10px;">' +
+      '<input type="text" id="crmCtName" placeholder="Имя" maxlength="60" style="margin:0 0 6px;"><input type="tel" id="crmCtPhone" placeholder="Телефон с кодом страны: +84…" style="margin:0 0 6px;">' +
+      '<button type="button" class="btn-calc" style="margin:0;" onclick="crmChat.contactSend()">Отправить контакт</button></div>';
+  }
   function chatPanelSync() {
     var box = opsEl('crmChPanelBox');
     if (!box) return;
     var pack = chatSt.packs[chatSt.key] || null;
-    var sig = [chatSt.panel, chatSt.key, chatSt.sets ? chatSt.sets.length : -1, pack ? pack.length : -1, chatSt.stNote].join('|');
+    var sig = chatSt.panel === 'stickers' ? [chatSt.panel, chatSt.key, chatSt.sets ? chatSt.sets.length : -1, pack ? pack.length : -1, chatSt.stNote].join('|') : chatSt.panel;
     if (box.__sig === sig) return;
     box.__sig = sig;
     if (!chatSt.panel) { box.innerHTML = ''; return; }
-    var wrap = '<div style="border:1px solid #ddd;border-radius:8px;margin-top:6px;padding:6px;max-height:240px;overflow-y:auto;">';
-    if (chatSt.panel === 'emoji') {
-      box.innerHTML = wrap + '<div style="display:flex;flex-wrap:wrap;gap:2px;">' + CHAT_EMOJI.map(function (e) {
-        return '<span onclick="crmChat.emoji(\'' + e + '\')" style="cursor:pointer;font-size:22px;padding:4px;">' + e + '</span>';
-      }).join('') + '</div></div>';
-      return;
-    }
-    var h = '';
-    if (chatSt.sets && chatSt.sets.length) {
-      h += '<select onchange="crmChat.pack(this.value)" style="margin:6px 0 0;">' + chatSt.sets.map(function (x) {
-        return '<option value="' + opsEsc(x.key) + '"' + (x.key === chatSt.key ? ' selected' : '') + '>' + opsEsc(x.title) + '</option>';
-      }).join('') + '</select>';
-    }
-    h += wrap;
-    if (chatSt.stNote) h += '<div class="help" style="margin:0;">' + opsEsc(chatSt.stNote) + '</div>';
-    if (pack) {
-      h += pack.length ? '<div style="display:flex;flex-wrap:wrap;gap:4px;">' + pack.map(function (x) {
-        return '<div onclick="crmChat.sticker(\'' + opsEsc(x.id) + '\')" title="' + opsEsc(x.emoji || '') + '" style="cursor:pointer;width:64px;height:64px;display:flex;align-items:center;justify-content:center;">' +
-          (x.thumb ? '<img src="data:' + opsEsc(x.mime || 'image/webp') + ';base64,' + opsEsc(x.thumb) + '" alt="' + opsEsc(x.emoji || '') + '" style="max-width:64px;max-height:64px;">' : '<span style="font-size:32px;">' + opsEsc(x.emoji || '🎭') + '</span>') + '</div>';
-      }).join('') + '</div>' : (chatSt.stNote ? '' : '<div class="help" style="margin:0;">Здесь пусто — выберите другой набор</div>');
-    }
-    box.innerHTML = h + '</div>';
+    if (chatSt.panel === 'attach') box.innerHTML = chatAttachHtml();
+    else if (chatSt.panel === 'geo') { box.innerHTML = chatGeoHtml(); chatMapInit(); }
+    else if (chatSt.panel === 'contact') box.innerHTML = chatContactHtml();
+    else box.innerHTML = chatSmileHtml();
+    if (box.scrollIntoView && !pcOn) { box.style.scrollMarginBottom = '80px'; box.scrollIntoView({ block: 'nearest' }); }
+  }
+  var chatMap = null;
+  function chatGeoNote(t, bad) { var m = opsEl('crmGeoNote'); if (m) { m.textContent = t || ''; m.style.color = bad ? '#c62828' : ''; } }
+  function chatMapLib(cb) {
+    if (window.L && window.L.map) { cb(true); return; }
+    try {
+      if (!opsEl('crmLeafCss')) {
+        var c = document.createElement('link');
+        c.id = 'crmLeafCss';
+        c.rel = 'stylesheet';
+        c.href = 'leaflet/leaflet.css';
+        document.head.appendChild(c);
+      }
+      var j = document.createElement('script');
+      j.src = 'leaflet/leaflet.js';
+      j.onload = function () { cb(!!window.L); };
+      j.onerror = function () { cb(false); };
+      document.head.appendChild(j);
+    } catch (e) { cb(false); }
+  }
+  function chatMapInit() {
+    chatMap = null;
+    chatMapLib(function (okLib) {
+      var box = opsEl('crmGeoMap');
+      if (!box || chatSt.panel !== 'geo') return;
+      if (!okLib) { chatGeoNote('Карта не загрузилась. Вставьте ссылку или координаты и нажмите «Найти»', true); return; }
+      try {
+        var nt = dlOfferState && dlOfferState.city === 'Нячанг';
+        chatMap = window.L.map(box, { attributionControl: false, zoomControl: true }).setView(nt ? [12.2388, 109.1967] : [16.0544, 108.2341], 14);
+        window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(chatMap);
+        window.L.control.attribution({ prefix: false }).addAttribution('© OpenStreetMap').addTo(chatMap);
+        if (chatSt.geo) chatMap.setView([chatSt.geo.lat, chatSt.geo.lng], 17);
+      } catch (e) { chatMap = null; chatGeoNote('Карта не открылась. Вставьте ссылку или координаты и нажмите «Найти»', true); }
+    });
+  }
+  function chatGeoSet(lat, lng, t) {
+    chatSt.geo = { lat: Number(lat), lng: Number(lng) };
+    if (chatMap) chatMap.setView([chatSt.geo.lat, chatSt.geo.lng], 17);
+    chatGeoNote(t || 'Точка найдена, её можно сдвинуть');
+  }
+  function chatGroups(files) {
+    var by = { media: [], doc: [], audio: [] }, out = [];
+    files.forEach(function (f) { by[f.kind === 'media' && chatSt.asFile ? 'doc' : f.kind].push(f); });
+    ['media', 'doc', 'audio'].forEach(function (k) { while (by[k].length) out.push(by[k].splice(0, 10)); });
+    return out;
+  }
+  function chatFileData(it, cb) {
+    try {
+      var fr = new FileReader();
+      fr.onload = function () {
+        var asFile = it.kind === 'doc' || (it.kind === 'media' && chatSt.asFile);
+        cb('', { name: it.file.name || 'file', mime: it.file.type || '', data: String(fr.result || '').split(',')[1] || '', asFile: asFile, kind: it.kind === 'audio' ? 'audio' : '', w: it.w || 0, h: it.h || 0, dur: it.dur || 0 });
+      };
+      fr.onerror = function () { cb('Файл не прочитался — выберите его ещё раз'); };
+      fr.readAsDataURL(it.file);
+    } catch (e) { cb('Файл не прочитался — выберите его ещё раз'); }
+  }
+  function chatProbe(it) {
+    var t = String(it.file.type || '');
+    try {
+      if (!/^(image|video|audio)\//.test(t) || !window.URL || !window.URL.createObjectURL) return;
+      it.url = window.URL.createObjectURL(it.file);
+      if (/^image\//.test(t)) return;
+      var v = document.createElement(/^video\//.test(t) ? 'video' : 'audio');
+      v.preload = 'metadata';
+      v.onloadedmetadata = function () { it.w = v.videoWidth || 0; it.h = v.videoHeight || 0; it.dur = isFinite(v.duration) ? v.duration : 0; };
+      v.src = it.url;
+    } catch (e) {}
+  }
+  function chatAddFiles(list, kind) {
+    var big = '';
+    Array.prototype.forEach.call(list || [], function (f) {
+      if (!f) return;
+      if (f.size > CHAT_MAX) { big = f.name || 'файл'; return; }
+      if (chatSt.files.length >= 30) return;
+      var it = { file: f, kind: kind || (/^(image\/(jpeg|png|webp)|video\/)/.test(f.type || '') ? 'media' : (/^audio\//.test(f.type || '') ? 'audio' : 'doc')) };
+      if (it.kind === 'media' && !/^(image\/(jpeg|png|webp)|video\/)/.test(f.type || '')) it.kind = 'doc';
+      chatProbe(it);
+      chatSt.files.push(it);
+    });
+    chatSt.panel = '';
+    chatErr(big ? '«' + big + '» больше 20 МБ — отправьте его из Telegram' : '');
+    chatComposerSync();
   }
   function chatStickersLoad(key) {
     var deal = dlDealId;
@@ -1333,6 +1518,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
         (j.media ? '<div style="color:#777;">' + opsEsc(chatMediaLabel(j.media)) + '</div>' : '') + opsEsc(j.text || '') +
         '<div style="font-size:11px;margin-top:2px;text-align:right;color:' + (bad ? '#c62828' : '#999') + ';">' + (bad ? '⚠️ не ушло: ' + opsEsc(j.error) : '⏳ отправляется · ' + opsEsc(j.at)) + '</div></div></div>';
     }).join('');
+    if (st && st.otherAccount) h += '<div style="font-size:12px;color:#8d6e00;text-align:center;margin:6px 0;">Клиент пишет на другой аккаунт, а отсюда сообщения уходят от ' + opsEsc(st.otherAccount) + ': у клиента это будет отдельный чат</div>';
     if (st && st.online === false) h += '<div style="font-size:12px;color:#8d6e00;text-align:center;margin:6px 0;">Сервер Telegram не на связи: текст уйдёт через бота, файлы — только из Telegram</div>';
     return h || '<div class="help">Сообщений пока нет</div>';
   }
@@ -1356,7 +1542,16 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       else { r.style.cssText = 'display:none;'; r.innerHTML = ''; }
     }
     if (f) {
-      if (chatSt.file) { f.style.cssText = base; f.innerHTML = '<span>📎 ' + opsEsc(chatSt.file.name) + ' · ' + opsEsc(chatSize(chatSt.file.size)) + '</span><span style="cursor:pointer;" onclick="crmChat.unpick()">✕</span>'; }
+      if (chatSt.files.length) {
+        f.style.cssText = 'margin-top:6px;';
+        f.innerHTML = '<div style="display:flex;flex-wrap:wrap;gap:6px;">' + chatSt.files.map(function (x, i) {
+          var img = x.kind === 'media' && x.url && /^image\//.test(x.file.type || '');
+          return '<div style="' + (img ? 'position:relative;' : base + 'margin-top:0;align-items:center;') + '">' +
+            (img ? '<img src="' + opsEsc(x.url) + '" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:8px;display:block;">' : '<span>' + (x.kind === 'audio' ? '🎵' : (x.kind === 'media' ? '🎬' : '📎')) + ' ' + opsEsc(x.file.name) + ' · ' + opsEsc(chatSize(x.file.size)) + '</span>') +
+            '<span onclick="crmChat.unpick(' + i + ')" style="cursor:pointer;' + (img ? 'position:absolute;right:-5px;top:-5px;width:18px;height:18px;line-height:18px;text-align:center;font-size:11px;border-radius:9px;background:#555;color:#fff;' : '') + '">✕</span></div>';
+        }).join('') + '</div>' + (chatSt.files.some(function (x) { return x.kind === 'media'; })
+          ? '<label style="display:flex;align-items:center;gap:6px;font-size:12px;color:#777;margin:6px 0 0;font-weight:400;"><input type="checkbox" onchange="crmChat.asFile(this.checked)"' + (chatSt.asFile ? ' checked' : '') + ' style="width:auto;margin:0;">Отправить без сжатия, файлом</label>' : '');
+      }
       else { f.style.cssText = 'display:none;'; f.innerHTML = ''; }
     }
   }
@@ -1364,10 +1559,10 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     load: function (quiet) {
       var deal = dlDealId;
       if (!deal) return;
-      if (chatSt.deal !== deal) { chatSt.deal = deal; chatSt.data = null; chatSt.sig = ''; chatSt.reply = ''; chatSt.file = null; chatSt.menu = ''; chatSt.edit = ''; chatSt.panel = ''; }
+      if (chatSt.deal !== deal) { chatSt.deal = deal; chatSt.data = null; chatSt.sig = ''; chatSt.reply = ''; chatSt.files = []; chatSt.asFile = false; chatSt.menu = ''; chatSt.edit = ''; chatSt.panel = ''; }
       crmFetch('/crm/chat', { id: deal }, 'POST', function (res) {
         if (dlDealId !== deal || !res || res.error) return;
-        var sig = JSON.stringify([res.messages, res.pending, res.online]);
+        var sig = JSON.stringify([res.messages, res.pending, res.online, res.otherAccount]);
         if (sig === chatSt.sig && opsEl('crmDlChat') && chatSt.data) return;
         chatSt.data = res;
         chatSt.sig = sig;
@@ -1423,12 +1618,74 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       window.crmChat.act('/crm/chat/delete', { messageId: id });
     },
     react: function (id, emoji) { window.crmChat.act('/crm/chat/react', { messageId: id, emoji: emoji }); },
-    panel: function (name) {
-      chatSt.panel = chatSt.panel === name ? '' : name;
+    panel: function (name, keep) {
+      chatSt.panel = chatSt.panel === name && !keep ? '' : name;
       chatSt.stNote = '';
       chatSt.stTry = 0;
+      if (chatSt.panel === 'emoji' || chatSt.panel === 'stickers') chatSt.smile = chatSt.panel;
       if (chatSt.panel === 'stickers') { if (!chatSt.sets) chatSt.stNote = 'Загружаю стикеры из Telegram…'; chatStickersLoad(''); }
       chatPanelSync();
+    },
+    smile: function () {
+      if (chatSt.panel === 'emoji' || chatSt.panel === 'stickers') window.crmChat.panel(chatSt.panel);
+      else window.crmChat.panel(chatSt.smile || 'emoji');
+    },
+    choose: function (id) { var el = opsEl(id); if (el) { el.value = ''; el.click(); } },
+    emoTo: function (i) {
+      var sc = opsEl('crmChScroll'), h = opsEl('crmEmoS_' + (i < 0 ? 'r' : i));
+      if (!sc || !h) return;
+      var at = function () { sc.scrollTop = i < 0 ? 0 : h.parentNode.offsetTop; };
+      at();
+      if (i >= 0 && typeof setTimeout === 'function') setTimeout(at, 60);
+    },
+    emoClick: function (e) {
+      var t = e && e.target && e.target.closest ? e.target.closest('[data-e]') : null;
+      if (t) window.crmChat.emoji(t.getAttribute('data-e'));
+    },
+    geoFind: function () {
+      var q = opsEl('crmGeoQ');
+      if (!q || !String(q.value || '').trim()) { chatGeoNote('Вставьте ссылку Google Карт или координаты', true); return; }
+      chatGeoNote('Ищу…');
+      crmFetch('/crm/chat/geo', { text: q.value }, 'POST', function (r) {
+        if (!r || r.error) { chatGeoNote((r && r.error) || 'Не нашлось', true); return; }
+        chatGeoSet(r.lat, r.lng);
+      }, function (e) { chatGeoNote('Не получилось: ' + String((e && e.message) || e), true); });
+    },
+    geoMe: function () {
+      var bad = function () { chatGeoNote('Геопозиция недоступна: разрешите её для Telegram или поставьте точку на карте', true); };
+      chatGeoNote('Определяю…');
+      try {
+        var lm = tg && tg.LocationManager;
+        if (lm && tg.isVersionAtLeast && tg.isVersionAtLeast('8.0') && !pcPlatform()) {
+          var ask = function () { lm.getLocation(function (d) { if (d && d.latitude) chatGeoSet(d.latitude, d.longitude); else bad(); }); };
+          if (lm.isInited) ask(); else lm.init(ask);
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(function (p) { chatGeoSet(p.coords.latitude, p.coords.longitude); }, bad, { enableHighAccuracy: true, timeout: 15000 });
+      } catch (e) { bad(); }
+    },
+    geoSend: function () {
+      var g = chatSt.geo;
+      if (chatMap) { var c = chatMap.getCenter(); g = { lat: c.lat, lng: c.lng }; }
+      if (!g) { chatGeoNote('Сначала найдите точку', true); return; }
+      chatSt.panel = '';
+      chatSt.geo = null;
+      chatPanelSync();
+      window.crmChat.sendExtra({ geo: g });
+    },
+    contactSend: function () {
+      var n = opsEl('crmCtName'), ph = opsEl('crmCtPhone');
+      var name = String((n && n.value) || '').trim(), phone = String((ph && ph.value) || '').replace(/[^\d+]/g, '');
+      if (!name || !/^\+?\d{7,15}$/.test(phone)) { chatErr('Впишите имя и телефон с кодом страны'); return; }
+      chatSt.panel = '';
+      chatPanelSync();
+      window.crmChat.sendExtra({ contact: { name: name, phone: phone } });
+    },
+    sendExtra: function (body) {
+      var reply = chatSt.reply;
+      chatSt.reply = '';
+      chatComposerSync();
+      window.crmChat.act('/crm/chat/send', Object.assign({ text: '', replyTo: reply }, body));
     },
     pack: function (key) {
       chatSt.key = String(key);
@@ -1443,6 +1700,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       var v = String(ta.value || ''), at = typeof ta.selectionStart === 'number' ? ta.selectionStart : v.length, to = typeof ta.selectionEnd === 'number' ? ta.selectionEnd : at;
       ta.value = v.slice(0, at) + e + v.slice(to);
       ta.selectionStart = ta.selectionEnd = at + e.length;
+      chatEmoUsed(e);
     },
     sticker: function (docId) {
       var reply = chatSt.reply;
@@ -1450,16 +1708,9 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       chatComposerSync();
       window.crmChat.act('/crm/chat/send', { text: '', replyTo: reply, sticker: { key: chatSt.key, docId: docId } });
     },
-    pick: function () {
-      var inp = opsEl('crmChFile'), m = opsEl('crmDlSendMsg');
-      var f = inp && inp.files && inp.files[0];
-      if (!f) { chatSt.file = null; chatComposerSync(); return; }
-      if (f.size > CHAT_MAX) { chatSt.file = null; if (inp) inp.value = ''; if (m) { m.style.color = '#c62828'; m.textContent = 'Файл больше 20 МБ — отправьте его из Telegram'; } chatComposerSync(); return; }
-      chatSt.file = f;
-      if (m) m.textContent = '';
-      chatComposerSync();
-    },
-    unpick: function () { chatSt.file = null; var inp = opsEl('crmChFile'); if (inp) inp.value = ''; chatComposerSync(); },
+    pick: function (inp, kind) { chatAddFiles(inp && inp.files, kind); if (inp) inp.value = ''; },
+    unpick: function (i) { chatSt.files.splice(i, 1); if (!chatSt.files.length) chatSt.asFile = false; chatComposerSync(); },
+    asFile: function (on) { chatSt.asFile = !!on; },
     key: function (e) {
       if (!e || e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
       if (typeof window !== 'undefined' && 'ontouchstart' in window) return;
@@ -1467,6 +1718,20 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       window.crmDeals.send();
     }
   };
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('paste', function (e) {
+      var fs = e.clipboardData && e.clipboardData.files;
+      if (!e.target || e.target.id !== 'crmDlReply' || !fs || !fs.length) return;
+      e.preventDefault();
+      chatAddFiles(fs, '');
+    });
+    document.addEventListener('dragover', function (e) { if (e.target && e.target.closest && e.target.closest('.dl-chat')) e.preventDefault(); });
+    document.addEventListener('drop', function (e) {
+      if (!e.target || !e.target.closest || !e.target.closest('.dl-chat') || !e.dataTransfer || !e.dataTransfer.files || !e.dataTransfer.files.length) return;
+      e.preventDefault();
+      chatAddFiles(e.dataTransfer.files, '');
+    });
+  }
   if (typeof setInterval === 'function') setInterval(function () { if (dlDealId && opsEl('crmDlChat')) window.crmChat.load(true); }, 3000);
   var dlOfferState = null;
   var DEALS_PANEL = '<div class="card"><h3>Сделки</h3>' +
@@ -1738,7 +2003,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   var clClient = null;
   var clFlash = null;
   function clTestBlock(c) {
-    if (crmRole() !== 'owner') return '';
+    if (!crmAdmin()) return '';
     var b = 'width:auto;margin:6px 6px 0 0;padding:6px 12px;font-size:13px;background:#eee;color:#333;';
     return '<h3 style="margin:12px 0 4px;">Тестовый режим</h3>' +
       (c.test
@@ -2107,7 +2372,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     '<label>С</label><input type="date" id="crmRepFrom"><label>По</label><input type="date" id="crmRepTo">' +
     '<button type="button" class="btn-calc" onclick="crmRep.load()">Показать</button>' +
     '<div id="crmRepMsg"></div><div id="crmRepBody" style="white-space:pre-wrap;font-size:13px;line-height:1.45;margin-top:8px;"></div>' +
-    '<button type="button" class="btn-calc" style="margin-top:10px;" onclick="crmCab.open(\'crmDebtPanel\')">Долг Юле</button></div>';
+    '<button type="button" class="btn-calc" id="crmRepDebtBtn" style="margin-top:10px;" onclick="crmCab.open(\'crmDebtPanel\')">Долг Юле</button></div>';
   function repYesterday() { var d = new Date(Date.now() + 7 * 3600000 - 86400000); return d.toISOString().slice(0, 10); }
   window.crmRep = {
     openFor: function (from, to) {
@@ -2148,7 +2413,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       var home = opsEl('crmCabHome');
       if (home) home.style.display = 'block';
       var adm = opsEl('crmCabAdmin');
-      if (adm) adm.innerHTML = crmRole() === 'owner'
+      if (adm) adm.innerHTML = crmAdmin()
         ? '<div class="card"><h3>Владельцу</h3>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmOpsPanel\')">Операторы CRM</button>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmStPanel\')">Статусы сделок</button>' +
@@ -2159,7 +2424,9 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmRepPanel\')">Расчёты за день</button>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmDebtPanel\')">Долг Юле</button>' +
           '<button type="button" class="btn-calc" id="crmPushBtn" onclick="crmCab.push()">Пуш в таблицу</button></div>'
-        : (crmRole() === 'senior'
+        : (crmRole() === 'owner'
+          ? '<div class="card"><h3>Владельцу</h3><button type="button" class="btn-calc" onclick="crmCab.open(\'crmRepPanel\')">Расчёты за день</button></div>'
+          : crmRole() === 'senior'
           ? '<div class="card"><h3>Таблица</h3><button type="button" class="btn-calc" id="crmPushBtn" onclick="crmCab.push()">Пуш в таблицу</button></div>'
           : '');
       tourTrainRender();
@@ -2191,7 +2458,9 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       });
     },
     open: function (id) {
-      if (crmRole() !== 'owner') return;
+      if (crmRole() !== 'owner' || (!crmAdmin() && id !== 'crmRepPanel')) return;
+      var rdb = opsEl('crmRepDebtBtn');
+      if (rdb) rdb.style.display = crmAdmin() ? '' : 'none';
       var home = opsEl('crmCabHome');
       if (home) home.style.display = 'none';
       ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel', 'crmRepPanel'].forEach(function (x) { var el = opsEl(x); if (el) el.style.display = x === id ? 'block' : 'none'; });
@@ -2205,6 +2474,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       if (id === 'crmRepPanel') window.crmRep.openFor(opsEl('crmRepFrom') ? opsEl('crmRepFrom').value : '', '');
     }
   };
+  function crmAdmin() { return crmRole() === 'owner' && window.crmIsAdmin !== false; }
   function crmRole() { return window.role === 'owner' ? 'owner' : (window.role === 'senior' ? 'senior' : 'operator'); }
   (function () {
     try {
@@ -2227,7 +2497,6 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     "html.crm-pc #crmTabbar button:hover{background:var(--lav-soft) !important;}",
     "html.crm-pc #crmTabbar button.on{background:var(--lime-soft) !important;}",
     "html.crm-pc #crmTabbar #crmPcFs{display:block !important;margin-top:auto !important;}",
-    "#crmPcFs{display:none !important;}",
     "html.crm-pc #crmKbBtn{display:none !important;}",
     "html.crm-pc body.crm-kb #crmTabbar{display:flex !important;}",
     "html.crm-pc button,html.crm-pc select{cursor:pointer;}",
@@ -2339,7 +2608,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
         var b = document.createElement('button');
         b.type = 'button';
         b.id = 'crmPcFs';
-        b.style.cssText = 'margin:0;background:none;border:none;color:#95989E;font-weight:400;';
+        b.style.cssText = 'flex:1;margin:0;padding:7px 0 6px;background:none;border:none;color:#95989E;font-size:11px;font-weight:400;cursor:pointer;';
         b.onclick = function () { window.crmPcFull(); };
         bar.appendChild(b);
         pcFsLabel();
@@ -2392,6 +2661,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     if (sch && sch.innerHTML) return;
     var off = opsEl('crmDlOffer');
     if (off && off.querySelector && off.querySelector('textarea,input')) return;
+    if (dlDealId && (chatSt.panel || chatSt.files.length)) return;
     if (dlDealId) window.crmDeals.open(dlDealId, true);
     else window.crmDeals.load();
   }
