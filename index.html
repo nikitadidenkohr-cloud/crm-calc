@@ -692,7 +692,8 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   };
   function dlClientLine(d) {
     return opsEsc(d.client || d.name || '') + (d.username ? ' <a href="https://t.me/' + opsEsc(d.username) + '" onclick="event.stopPropagation();return crmTgOpen(this.href)" style="color:#4a86e8;text-decoration:none;">@' + opsEsc(d.username) + '</a>' : '') +
-      (d.flagged ? ' <span title="LOLS">⚠️</span>' : '') + (d.verified ? ' <span title="верифицирован">✅</span>' : '');
+      (d.flagged ? ' <span title="LOLS">⚠️</span>' : '') + (d.verified ? ' <span title="верифицирован">✅</span>' : '') +
+      (d.test ? ' <span style="font-size:11px;padding:1px 6px;border-radius:8px;background:#ede7f6;color:#4527a0;">🧪 тест</span>' : '');
   }
   var dlDealId = null;
   function dlShow(which) {
@@ -1483,11 +1484,14 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     ['q_amount_receive', 'Вопрос: сумма, которую хочет получить', ''],
     ['q_currency_give', 'Вопрос: валюта, в которой отдаёт', 'кнопки валют'],
     ['q_currency_receive', 'Вопрос: валюта, в которой получить', 'кнопки валют'],
+    ['amount_one', 'Просьба написать одну сумму', 'если написали «20-30 тысяч», две суммы или сумму словами'],
     ['q_payout', 'Вопрос: как получить деньги', 'перевод / банкомат / курьер'],
     ['q_address', 'Вопрос: адрес доставки', 'если выбран курьер'],
+    ['q_to_manager', 'Вопрос вместо адреса', 'менеджеру уходит уведомление; ответ клиенту — один раз'],
     ['thanks', 'Опрос завершён', ''],
     ['voice', 'Пришло голосовое', ''],
-    ['manager_called', 'Нажал «Позвать менеджера»', ''],
+    ['manager_called', 'Позвал менеджера', 'кнопкой или словами «человек», «оператор», «менеджер»; опрос останавливается'],
+    ['cancelled', 'Клиент передумал', '«передумал», «не нужно»; опрос останавливается, менеджеру уходит уведомление'],
     ['currency_other', 'Выбрал «моей валюты нет в списке»', ''],
     ['giveup', 'Опрос прекращён — ответ не разобрали', ''],
     ['q_network', 'Вопрос: сеть USDT', 'если клиент отдаёт USDT; кнопки сетей — из «Заявки и реквизиты»'],
@@ -1641,6 +1645,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
           '<h3 style="margin:12px 0 4px;">Проверка</h3>' + lolsLine +
           '<button type="button" class="btn-calc" id="crmClLolsBtn" onclick="crmClients.lols()">Перепроверить в LOLS</button>' +
           '<div id="crmClLolsMsg" style="margin-top:4px;"></div>' + verLine +
+          clTestBlock(c) +
           '<h3 style="margin:12px 0 4px;">Заметка</h3>' +
           '<textarea id="crmClNote" rows="2" placeholder="Заметка оператора…" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:8px;font:inherit;resize:vertical;">' + opsEsc(c.note || '') + '</textarea>' +
           '<button type="button" class="btn-calc" onclick="crmClients.note()">Сохранить заметку</button>' +
@@ -1653,7 +1658,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
               '<div style="font-size:14px;">' + opsEsc(d.status) + (d.amount ? ' · ' + opsEsc(dlFmtAmount(d.amount)) + ' ' + opsEsc(d.currency) : '') + (d.operation ? ' · оп. ' + opsEsc(d.operation) : '') + '</div></div>';
           }).join('') || '<div class="help">Сделок ещё нет</div>');
         if (clFlash) {
-          var fm = opsEl('crmClLolsMsg');
+          var fm = opsEl(clFlash.id || 'crmClLolsMsg');
           if (fm) { fm.style.color = clFlash.bad ? '#c62828' : '#2e7d32'; fm.textContent = clFlash.t; }
           clFlash = null;
         }
@@ -1694,6 +1699,23 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
         }, function (e) { clFlash = { t: 'Краткая сводка обновлена, полный профиль не запросился: ' + String((e && e.message) || e), bad: true }; window.crmClients.open(cid); });
       }, function (e) { if (btn) btn.disabled = false; note('Не получилось: ' + String((e && e.message) || e), true); });
     },
+    test: function (on) {
+      if (!clClient) return;
+      if (on && !window.confirm('Отметить клиента тестовым? Его данные в CRM можно будет стирать, заявки пойдут с номером ТЕСТ.')) return;
+      crmFetch('/crm/client/test', { clientId: clClient.id, on: !!on }, 'POST', function (r) {
+        if (r && r.error) { window.alert(r.error); return; }
+        window.crmClients.open(clClient.id);
+      }, function (e) { window.alert('Не получилось: ' + String((e && e.message) || e)); });
+    },
+    reset: function (mode) {
+      if (!clClient) return;
+      if (!window.confirm('Стереть переписку, сделки, бонусы и заметку этого тестового клиента в CRM? В Telegram переписка останется.')) return;
+      crmFetch('/crm/client/reset', { clientId: clClient.id, mode: mode }, 'POST', function (r) {
+        if (r && r.error) { window.alert(r.error); return; }
+        clFlash = { t: 'Готово. Напишите с тестового аккаунта первое сообщение', id: 'crmClTestMsg' };
+        window.crmClients.open(clClient.id);
+      }, function (e) { window.alert('Не получилось: ' + String((e && e.message) || e)); });
+    },
     verify: function (on) {
       if (!clClient) return;
       if (!on && !window.confirm('Снять отметку верификации?')) return;
@@ -1715,6 +1737,21 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   };
   var clClient = null;
   var clFlash = null;
+  function clTestBlock(c) {
+    if (crmRole() !== 'owner') return '';
+    var b = 'width:auto;margin:6px 6px 0 0;padding:6px 12px;font-size:13px;background:#eee;color:#333;';
+    return '<h3 style="margin:12px 0 4px;">Тестовый режим</h3>' +
+      (c.test
+        ? '<div style="border:1px solid #d1c4e9;background:#f6f2fd;border-radius:8px;padding:8px 10px;font-size:13px;color:#333;">🧪 <b>Тестовый клиент.</b> Заявки получают номер ТЕСТ и уходят в группу операторов, а не в каналы. В статистику не попадают.' +
+          '<div style="margin-top:4px;">Начать заново, стерев переписку, сделки и бонусы в CRM:</div>' +
+          '<button type="button" style="' + b + '" onclick="crmClients.reset(\'new\')">Новый клиент</button>' +
+          '<button type="button" style="' + b + '" onclick="crmClients.reset(\'returning\')">Повторный</button>' +
+          '<button type="button" style="' + b + '" onclick="crmClients.reset(\'lols\')">Из базы LOLS</button>' +
+          '<div style="margin-top:6px;color:#777;">То же из чата с тестового аккаунта: <span style="white-space:nowrap;">/новый,</span> <span style="white-space:nowrap;">/повторный,</span> <span style="white-space:nowrap;">/проверка</span></div>' +
+          '<button type="button" style="' + b + '" onclick="crmClients.test(false)">Снять отметку</button></div>'
+        : '<button type="button" style="' + b + 'margin-top:0;" onclick="crmClients.test(true)">Отметить тестовым</button>') +
+      '<div id="crmClTestMsg" style="margin-top:4px;"></div>';
+  }
   var CH_PANEL = '<div class="card"><h3>Заявки и реквизиты</h3>' +
     '<div class="help">Куда бот отправляет заявки, наши реквизиты для перевода и слова, по которым бот понимает согласие клиента. Чтобы чат появился в списке, добавьте бота в канал и напишите там /here@crm_iznutri_bot.</div>' +
     '<div id="crmChBody"><div class="help">Загружаю…</div></div></div>';
