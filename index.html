@@ -231,6 +231,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   window.CRM_INLINE = /[?&]inline=1(&|$)/.test(String((window.location && window.location.search) || ''));
   function crmInlineOffer(text, st) {
     if (!st || !st.parentNode || !String(text || '').trim()) return;
+    if (st.id === 'pmCopied') return;
     var bid = 'crmInl_' + (st.id || 'x');
     var box = document.getElementById(bid);
     if (!box) {
@@ -912,7 +913,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       '<input type="file" id="crmChCam" accept="image/*" capture="environment" style="display:none;" onchange="crmChat.pick(this,\'media\')">' +
       '<input type="file" id="crmChDoc" multiple style="display:none;" onchange="crmChat.pick(this,\'doc\')">' +
       '<input type="file" id="crmChAud" accept="audio/*" multiple style="display:none;" onchange="crmChat.pick(this,\'audio\')">' +
-      '<span title="Эмодзи и стикеры" onclick="crmChat.smile()" style="flex:none;font-size:22px;cursor:pointer;padding:6px 2px;">🙂</span>' +
+      '<span title="Эмодзи" onclick="crmChat.panel(\'emoji\')" style="flex:none;font-size:22px;cursor:pointer;padding:6px 2px;">🙂</span>' +
       '<textarea id="crmDlReply" rows="2" placeholder="Сообщение…" onkeydown="crmChat.key(event)" style="flex:1;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:8px;font:inherit;resize:vertical;margin:0;"></textarea>' +
       '<button type="button" class="btn-calc" id="crmDlSendBtn" title="Отправить клиенту" onclick="crmDeals.send()" style="width:auto;flex:none;margin:0;padding:10px 14px;">➤</button></div>' +
       '<div id="crmChPanelBox"></div>' +
@@ -989,12 +990,16 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       '<div class="help" style="margin-top:4px;">Номер заявки — это номер операции в реестре, его потом вписывают в калькулятор. Согласие клиента («да», «ок», «принимаю»…) бот ловит сам. Если меняете заявку — отправьте новую версию: старая у клиента удалится, в канале пост обновится и ниже появится, что изменилось.</div>';
     box.innerHTML = h;
   }
+  var dlFeedFp = '';
   window.crmDeals = {
     load: function () {
       dlShow('feed');
       dlDealId = null;
-      crmFetch('/crm/feed', {}, 'POST', function (res) {
+      var fp = opsEl('crmDlFeed') && opsEl('crmDlFeed').innerHTML ? dlFeedFp : '';
+      crmFetch('/crm/feed', { fp: fp }, 'POST', function (res) {
         if (res && res.error) { var b = opsEl('crmDlFeed'); if (b) b.innerHTML = '<div class="help">' + opsEsc(res.error) + '</div>'; return; }
+        if (res && res.unchanged) return;
+        dlFeedFp = (res && res.fp) || '';
         dlRenderFeed(res);
       }, function (e) { var b = opsEl('crmDlFeed'); if (b) b.innerHTML = '<div class="help">Не получилось загрузить ленту: ' + opsEsc(String((e && e.message) || e)) + '</div>'; });
     },
@@ -1216,7 +1221,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     }
   };
   var CHAT_MAX = 20 * 1024 * 1024;
-  var chatSt = { deal: null, data: null, sig: '', reply: '', files: [], asFile: false, smile: 'emoji', geoNote: '', urls: {}, menu: '', edit: '', panel: '', sets: null, key: '', packs: {}, stNote: '', stTry: 0 };
+  var chatSt = { deal: null, data: null, sig: '', srvFp: '', reply: '', files: [], asFile: false, geoNote: '', urls: {}, menu: '', edit: '', panel: '' };
   var CHAT_REACT = ['👍', '❤', '🔥', '👏', '😁', '🎉', '🤝', '🙏', '👌', '🤔', '😢', '👎'];
   var CHAT_EMO = [["😀","Смайлы","😀 😃 😄 😁 😆 😅 🤣 😂 🙂 🙃 🫠 😉 😊 😇 🥰 😍 🤩 😘 😗 ☺️ 😚 😙 🥲 😋 😛 😜 🤪 😝 🤑 🤗 🤭 🫢 🫣 🤫 🤔 🫡 🤐 🤨 😐 😑 😶 🫥 😶‍🌫️ 😏 😒 🙄 😬 😮‍💨 🤥 🫨 😌 😔 😪 🤤 😴 😷 🤒 🤕 🤢 🤮 🤧 🥵 🥶 🥴 😵 😵‍💫 🤯 🤠 🥳 🥸 😎 🤓 🧐 😕 🫤 😟 🙁 ☹️ 😮 😯 😲 😳 🥺 🥹 😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱 😤 😡 😠 🤬 😈 👿 💀 ☠️ 💩 🤡 👹 👺 👻 👽 👾 🤖 😺 😸 😹 😻 😼 😽 🙀 😿 😾 🙈 🙉 🙊 💌 💘 💝 💖 💗 💓 💞 💕 💟 ❣️ 💔 ❤️‍🔥 ❤️‍🩹 ❤️ 🩷 🧡 💛 💚 💙 🩵 💜 🤎 🖤 🩶 🤍 💋 💯 💢 💥 💫 💦 💨 🕳️ 💬 👁️‍🗨️ 🗨️ 🗯️ 💭 💤"],
     ["👋","Люди и жесты","👋 🤚 🖐️ ✋ 🖖 🫱 🫲 🫳 🫴 🫷 🫸 👌 🤌 🤏 ✌️ 🤞 🫰 🤟 🤘 🤙 👈 👉 👆 🖕 👇 ☝️ 🫵 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 🫶 👐 🤲 🤝 🙏 ✍️ 💅 🤳 💪 🦾 🦿 🦵 🦶 👂 🦻 👃 🧠 🫀 🫁 🦷 🦴 👀 👁️ 👅 👄 🫦 👶 🧒 👦 👧 🧑 👱 👨 🧔 🧔‍♂️ 🧔‍♀️ 👨‍🦰 👨‍🦱 👨‍🦳 👨‍🦲 👩 👩‍🦰 🧑‍🦰 👩‍🦱 🧑‍🦱 👩‍🦳 🧑‍🦳 👩‍🦲 🧑‍🦲 👱‍♀️ 👱‍♂️ 🧓 👴 👵 🙍 🙍‍♂️ 🙍‍♀️ 🙎 🙎‍♂️ 🙎‍♀️ 🙅 🙅‍♂️ 🙅‍♀️ 🙆 🙆‍♂️ 🙆‍♀️ 💁 💁‍♂️ 💁‍♀️ 🙋 🙋‍♂️ 🙋‍♀️ 🧏 🧏‍♂️ 🧏‍♀️ 🙇 🙇‍♂️ 🙇‍♀️ 🤦 🤦‍♂️ 🤦‍♀️ 🤷 🤷‍♂️ 🤷‍♀️ 🧑‍⚕️ 👨‍⚕️ 👩‍⚕️ 🧑‍🎓 👨‍🎓 👩‍🎓 🧑‍🏫 👨‍🏫 👩‍🏫 🧑‍⚖️ 👨‍⚖️ 👩‍⚖️ 🧑‍🌾 👨‍🌾 👩‍🌾 🧑‍🍳 👨‍🍳 👩‍🍳 🧑‍🔧 👨‍🔧 👩‍🔧 🧑‍🏭 👨‍🏭 👩‍🏭 🧑‍💼 👨‍💼 👩‍💼 🧑‍🔬 👨‍🔬 👩‍🔬 🧑‍💻 👨‍💻 👩‍💻 🧑‍🎤 👨‍🎤 👩‍🎤 🧑‍🎨 👨‍🎨 👩‍🎨 🧑‍✈️ 👨‍✈️ 👩‍✈️ 🧑‍🚀 👨‍🚀 👩‍🚀 🧑‍🚒 👨‍🚒 👩‍🚒 👮 👮‍♂️ 👮‍♀️ 🕵️ 🕵️‍♂️ 🕵️‍♀️ 💂 💂‍♂️ 💂‍♀️ 🥷 👷 👷‍♂️ 👷‍♀️ 🫅 🤴 👸 👳 👳‍♂️ 👳‍♀️ 👲 🧕 🤵 🤵‍♂️ 🤵‍♀️ 👰 👰‍♂️ 👰‍♀️ 🤰 🫃 🫄 🤱 👩‍🍼 👨‍🍼 🧑‍🍼 👼 🎅 🤶 🧑‍🎄 🦸 🦸‍♂️ 🦸‍♀️ 🦹 🦹‍♂️ 🦹‍♀️ 🧙 🧙‍♂️ 🧙‍♀️ 🧚 🧚‍♂️ 🧚‍♀️ 🧛 🧛‍♂️ 🧛‍♀️ 🧜 🧜‍♂️ 🧜‍♀️ 🧝 🧝‍♂️ 🧝‍♀️ 🧞 🧞‍♂️ 🧞‍♀️ 🧟 🧟‍♂️ 🧟‍♀️ 🧌 💆 💆‍♂️ 💆‍♀️ 💇 💇‍♂️ 💇‍♀️ 🚶 🚶‍♂️ 🚶‍♀️ 🧍 🧍‍♂️ 🧍‍♀️ 🧎 🧎‍♂️ 🧎‍♀️ 🧑‍🦯 👨‍🦯 👩‍🦯 🧑‍🦼 👨‍🦼 👩‍🦼 🧑‍🦽 👨‍🦽 👩‍🦽 🏃 🏃‍♂️ 🏃‍♀️ 💃 🕺 🕴️ 👯 👯‍♂️ 👯‍♀️ 🧖 🧖‍♂️ 🧖‍♀️ 🧗 🧗‍♂️ 🧗‍♀️ 🤺 🏇 ⛷️ 🏂 🏌️ 🏌️‍♂️ 🏌️‍♀️ 🏄 🏄‍♂️ 🏄‍♀️ 🚣 🚣‍♂️ 🚣‍♀️ 🏊 🏊‍♂️ 🏊‍♀️ ⛹️ ⛹️‍♂️ ⛹️‍♀️ 🏋️ 🏋️‍♂️ 🏋️‍♀️ 🚴 🚴‍♂️ 🚴‍♀️ 🚵 🚵‍♂️ 🚵‍♀️ 🤸 🤸‍♂️ 🤸‍♀️ 🤼 🤼‍♂️ 🤼‍♀️ 🤽 🤽‍♂️ 🤽‍♀️ 🤾 🤾‍♂️ 🤾‍♀️ 🤹 🤹‍♂️ 🤹‍♀️ 🧘 🧘‍♂️ 🧘‍♀️ 🛀 🛌 🧑‍🤝‍🧑 👭 👫 👬 💏 👩‍❤️‍💋‍👨 👨‍❤️‍💋‍👨 👩‍❤️‍💋‍👩 💑 👩‍❤️‍👨 👨‍❤️‍👨 👩‍❤️‍👩 👨‍👩‍👦 👨‍👩‍👧 👨‍👩‍👧‍👦 👨‍👩‍👦‍👦 👨‍👩‍👧‍👧 👨‍👨‍👦 👨‍👨‍👧 👨‍👨‍👧‍👦 👨‍👨‍👦‍👦 👨‍👨‍👧‍👧 👩‍👩‍👦 👩‍👩‍👧 👩‍👩‍👧‍👦 👩‍👩‍👦‍👦 👩‍👩‍👧‍👧 👨‍👦 👨‍👦‍👦 👨‍👧 👨‍👧‍👦 👨‍👧‍👧 👩‍👦 👩‍👦‍👦 👩‍👧 👩‍👧‍👦 👩‍👧‍👧 🗣️ 👤 👥 🫂 👪 👣"],
@@ -1316,33 +1321,14 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     return '<span title="' + opsEsc(title) + '" onclick="' + click + '" style="flex:none;cursor:pointer;min-width:34px;height:34px;padding:0 5px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;font-size:20px;border-radius:9px;' + (on ? 'background:#e8efc6;' : '') + '">' + inner + '</span>';
   }
   function chatSmileHtml() {
-    var emo = chatSt.panel === 'emoji', strip, body, pack = chatSt.packs[chatSt.key] || null;
-    if (emo) {
-      strip = chatStripBtn(false, "crmChat.emoTo(-1)", 'Часто используемые', '🕘') + CHAT_EMO.map(function (c, i) { return chatStripBtn(false, 'crmChat.emoTo(' + i + ')', c[1], c[0]); }).join('');
-      var head = function (id, t) { return '<div id="' + id + '" style="font-size:12px;font-weight:700;color:#8a8f98;padding:8px 6px 4px;">' + t + '</div>'; };
-      body = head('crmEmoS_r', 'Часто используемые') + chatEmoGrid(chatEmoRecent()) + CHAT_EMO.map(function (c, i) {
-        return '<div style="content-visibility:auto;contain-intrinsic-size:auto 900px;">' + head('crmEmoS_' + i, c[1]) + chatEmoGrid(c[2].split(' ')) + '</div>';
-      }).join('');
-    } else {
-      strip = (chatSt.sets || []).map(function (x) {
-        var p = chatSt.packs[x.key], f = p && p[0] && p[0].thumb ? p[0] : null;
-        var inner = x.key === 'recent' ? '🕘' : (x.key === 'faved' ? '⭐' : (f ? '<img src="data:' + opsEsc(f.mime || 'image/webp') + ';base64,' + opsEsc(f.thumb) + '" alt="" style="max-width:28px;max-height:28px;">'
-          : '<span style="font-size:12px;white-space:nowrap;color:#555;">' + opsEsc(String(x.title).slice(0, 14)) + '</span>'));
-        return chatStripBtn(x.key === chatSt.key, "crmChat.pack('" + opsEsc(x.key) + "')", x.title, inner);
-      }).join('');
-      var cur = (chatSt.sets || []).filter(function (x) { return x.key === chatSt.key; })[0];
-      body = (cur ? '<div style="font-size:12px;font-weight:700;color:#8a8f98;padding:8px 6px 4px;">' + opsEsc(cur.title) + '</div>' : '') +
-        (chatSt.stNote ? '<div class="help" style="margin:0;">' + opsEsc(chatSt.stNote) + '</div>' : '') +
-        (pack ? (pack.length ? '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:4px;">' + pack.map(function (x) {
-          return '<div onclick="crmChat.sticker(\'' + opsEsc(x.id) + '\')" title="' + opsEsc(x.emoji || '') + '" style="cursor:pointer;height:72px;display:flex;align-items:center;justify-content:center;">' +
-            (x.thumb ? '<img src="data:' + opsEsc(x.mime || 'image/webp') + ';base64,' + opsEsc(x.thumb) + '" alt="' + opsEsc(x.emoji || '') + '" style="max-width:68px;max-height:68px;">' : '<span style="font-size:32px;">' + opsEsc(x.emoji || '🎭') + '</span>') + '</div>';
-        }).join('') + '</div>' : (chatSt.stNote ? '' : '<div class="help" style="margin:0;">Здесь пусто — выберите другой набор</div>')) : '');
-    }
-    var tab = function (k, t) { var on = chatSt.panel === k; return '<span onclick="crmChat.panel(\'' + k + '\',true)" style="cursor:pointer;padding:6px 14px;border-radius:14px;font-size:13px;font-weight:700;' + (on ? 'background:#e8efc6;color:#2B3E2B;' : 'color:#8a8f98;') + '">' + t + '</span>'; };
+    var strip = chatStripBtn(false, "crmChat.emoTo(-1)", 'Часто используемые', '🕘') + CHAT_EMO.map(function (c, i) { return chatStripBtn(false, 'crmChat.emoTo(' + i + ')', c[1], c[0]); }).join('');
+    var head = function (id, t) { return '<div id="' + id + '" style="font-size:12px;font-weight:700;color:#8a8f98;padding:8px 6px 4px;">' + t + '</div>'; };
+    var body = head('crmEmoS_r', 'Часто используемые') + chatEmoGrid(chatEmoRecent()) + CHAT_EMO.map(function (c, i) {
+      return '<div style="content-visibility:auto;contain-intrinsic-size:auto 900px;">' + head('crmEmoS_' + i, c[1]) + chatEmoGrid(c[2].split(' ')) + '</div>';
+    }).join('');
     return '<div style="border:1px solid #ddd;border-radius:12px;margin-top:6px;background:#fff;overflow:hidden;">' +
       '<div style="display:flex;gap:2px;overflow-x:auto;padding:5px 6px;border-bottom:1px solid #eee;">' + strip + '</div>' +
-      '<div id="crmChScroll"' + (emo ? ' onclick="crmChat.emoClick(event)"' : '') + ' style="position:relative;height:270px;overflow-y:auto;padding:0 6px 6px;">' + body + '</div>' +
-      '<div style="display:flex;justify-content:center;gap:6px;padding:5px;border-top:1px solid #eee;">' + tab('emoji', 'Эмодзи') + tab('stickers', 'Стикеры') + '</div></div>';
+      '<div id="crmChScroll" onclick="crmChat.emoClick(event)" style="position:relative;height:270px;overflow-y:auto;padding:0 6px 6px;">' + body + '</div></div>';
   }
   function chatAttachHtml() {
     var row = function (icon, t, click) {
@@ -1375,8 +1361,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   function chatPanelSync() {
     var box = opsEl('crmChPanelBox');
     if (!box) return;
-    var pack = chatSt.packs[chatSt.key] || null;
-    var sig = chatSt.panel === 'stickers' ? [chatSt.panel, chatSt.key, chatSt.sets ? chatSt.sets.length : -1, pack ? pack.length : -1, chatSt.stNote].join('|') : chatSt.panel;
+    var sig = chatSt.panel;
     if (box.__sig === sig) return;
     box.__sig = sig;
     if (!chatSt.panel) { box.innerHTML = ''; return; }
@@ -1469,30 +1454,6 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     chatErr(big ? '«' + big + '» больше 20 МБ — отправьте его из Telegram' : '');
     chatComposerSync();
   }
-  function chatStickersLoad(key) {
-    var deal = dlDealId;
-    crmFetch('/crm/chat/stickers', { key: key }, 'POST', function (r) {
-      if (dlDealId !== deal || chatSt.panel !== 'stickers' || (key && chatSt.key !== key)) return;
-      if (!r || r.error) { chatSt.stNote = (r && r.error) || 'Стикеры не загрузились'; chatPanelSync(); return; }
-      if (r.loading) {
-        chatSt.stTry += 1;
-        chatSt.stNote = chatSt.stTry > 30 ? 'Стикеры не загрузились — откройте набор ещё раз' : 'Загружаю стикеры из Telegram…';
-        chatPanelSync();
-        if (chatSt.stTry <= 30 && typeof setTimeout === 'function') setTimeout(function () { chatStickersLoad(key); }, 1500);
-        return;
-      }
-      chatSt.stTry = 0;
-      chatSt.stNote = r.warn || '';
-      if (!key) {
-        chatSt.sets = r.sets || [];
-        chatPanelSync();
-        if (chatSt.sets.length) window.crmChat.pack(chatSt.key || chatSt.sets[0].key);
-        return;
-      }
-      chatSt.packs[key] = r.items || [];
-      chatPanelSync();
-    }, function (e) { chatSt.stNote = 'Не получилось: ' + String((e && e.message) || e); chatPanelSync(); });
-  }
   function chatBubbles(st) {
     var list = (st && st.messages) || [], byTg = {};
     list.forEach(function (m) { if (m.tg) byTg[m.tg] = m; });
@@ -1559,9 +1520,11 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     load: function (quiet) {
       var deal = dlDealId;
       if (!deal) return;
-      if (chatSt.deal !== deal) { chatSt.deal = deal; chatSt.data = null; chatSt.sig = ''; chatSt.reply = ''; chatSt.files = []; chatSt.asFile = false; chatSt.menu = ''; chatSt.edit = ''; chatSt.panel = ''; }
-      crmFetch('/crm/chat', { id: deal }, 'POST', function (res) {
+      if (chatSt.deal !== deal) { chatSt.deal = deal; chatSt.data = null; chatSt.sig = ''; chatSt.srvFp = ''; chatSt.reply = ''; chatSt.files = []; chatSt.asFile = false; chatSt.menu = ''; chatSt.edit = ''; chatSt.panel = ''; }
+      crmFetch('/crm/chat', { id: deal, fp: chatSt.data ? chatSt.srvFp || '' : '' }, 'POST', function (res) {
         if (dlDealId !== deal || !res || res.error) return;
+        if (res.unchanged && chatSt.data) return;
+        chatSt.srvFp = res.fp || '';
         var sig = JSON.stringify([res.messages, res.pending, res.online, res.otherAccount]);
         if (sig === chatSt.sig && opsEl('crmDlChat') && chatSt.data) return;
         chatSt.data = res;
@@ -1620,15 +1583,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     react: function (id, emoji) { window.crmChat.act('/crm/chat/react', { messageId: id, emoji: emoji }); },
     panel: function (name, keep) {
       chatSt.panel = chatSt.panel === name && !keep ? '' : name;
-      chatSt.stNote = '';
-      chatSt.stTry = 0;
-      if (chatSt.panel === 'emoji' || chatSt.panel === 'stickers') chatSt.smile = chatSt.panel;
-      if (chatSt.panel === 'stickers') { if (!chatSt.sets) chatSt.stNote = 'Загружаю стикеры из Telegram…'; chatStickersLoad(''); }
       chatPanelSync();
-    },
-    smile: function () {
-      if (chatSt.panel === 'emoji' || chatSt.panel === 'stickers') window.crmChat.panel(chatSt.panel);
-      else window.crmChat.panel(chatSt.smile || 'emoji');
     },
     choose: function (id) { var el = opsEl(id); if (el) { el.value = ''; el.click(); } },
     emoTo: function (i) {
@@ -1687,13 +1642,6 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       chatComposerSync();
       window.crmChat.act('/crm/chat/send', Object.assign({ text: '', replyTo: reply }, body));
     },
-    pack: function (key) {
-      chatSt.key = String(key);
-      chatSt.stTry = 0;
-      chatSt.stNote = chatSt.packs[chatSt.key] ? '' : 'Загружаю стикеры из Telegram…';
-      chatPanelSync();
-      chatStickersLoad(chatSt.key);
-    },
     emoji: function (e) {
       var ta = opsEl('crmDlReply');
       if (!ta) return;
@@ -1701,12 +1649,6 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       ta.value = v.slice(0, at) + e + v.slice(to);
       ta.selectionStart = ta.selectionEnd = at + e.length;
       chatEmoUsed(e);
-    },
-    sticker: function (docId) {
-      var reply = chatSt.reply;
-      chatSt.reply = '';
-      chatComposerSync();
-      window.crmChat.act('/crm/chat/send', { text: '', replyTo: reply, sticker: { key: chatSt.key, docId: docId } });
     },
     pick: function (inp, kind) { chatAddFiles(inp && inp.files, kind); if (inp) inp.value = ''; },
     unpick: function (i) { chatSt.files.splice(i, 1); if (!chatSt.files.length) chatSt.asFile = false; chatComposerSync(); },
@@ -2799,7 +2741,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     for (var i = 1; i <= 3; i++) if (t[String(i)]) out.push('гл.' + i + ' ✓ ' + t[String(i)]);
     return out.length ? ' · обучение: ' + out.join(', ') : '';
   }
-  var TOUR_CHAPTERS = [[1, 'Базовые обмены'], [2, 'Сложные операции'], [3, 'Мультивалютка и доп. обмен']];
+  var TOUR_CHAPTERS = [[1, 'Базовые обмены'], [2, 'Доллары и партнёр'], [3, 'Мультивалютка и доп. обмен'], [4, 'Фиксация и перенос']];
   function tourTrainRender() {
     var box = opsEl('crmTrainList');
     if (!box) return;
@@ -2918,11 +2860,8 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       { el: tourId('modeDirect'), text: '<b>Теперь крипта.</b><br>Вернись в режим «Прямой».', cond: function () { return W.mode === 'direct'; } },
       { el: tourId('cityBtns'), skip: tourCitySet, text: '<b>Снова город.</b><br>Город после смены режима сбросился — нажми «Дананг».', cond: tourCitySet },
       { el: tourId('valFrom'), acts: ['formFrom', 'valTo', 'formTo', 'sumFrom', 'btnCalc'], text: '<b>USDT на донги.</b><br>Выбери USDT → VND нал, впиши 500 и нажми «Посчитать».', cond: function () { return tourCalced('direct', 'sumTo', 'USDT'); } },
-      { el: tourId('tgAccount'), inputId: 'tgAccount', doneBtn: true, text: '<b>ТГ-аккаунт клиента.</b><br>По нему операция связывается с клиентом в CRM. Впиши test (без @) и нажми «Готово» ниже.', cond: function () { return tourText('tgAccount'); } },
-      { el: tourId('source'), text: '<b>Источник.</b><br>Откуда пришёл клиент — нажми на список и выбери любой вариант.', cond: function () { return tEl('source').value !== ''; } },
-      { el: tourId('courier'), text: '<b>Кто выдаёт деньги.</b><br>Нажми на список и выбери курьера или самовывоз.', cond: function () { return tEl('courier').value !== ''; } },
       { el: tourId('btnConfirm'), text: '<b>Перенос в реестр.</b><br>В работе эта кнопка записывает операцию в реестр. Сейчас учебный режим — жми смело, ничего не запишется.', cond: function () { return !!(tourS && tourS.sim); } },
-      { manual: true, done: true, label: 'Готово', text: '<b>Глава 1 пройдена ✓</b><br>Ты умеешь: прямой и обратный расчёт, округление выдачи, доставка, данные клиента и перенос. Отметка о прохождении сохранена — она видна владельцу. Главу можно проходить заново из Кабинета.' }
+      { manual: true, done: true, label: 'Готово', text: '<b>Глава 1 пройдена ✓</b><br>Ты умеешь: прямой и обратный расчёт, округление выдачи, доставка и перенос. Данные клиента и фиксация операции — в главе 4. Отметка о прохождении сохранена — она видна владельцу. Главу можно проходить заново из Кабинета.' }
     ];
   }
   function tourModalOpen() {
@@ -2942,19 +2881,21 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   }
   function tourSteps2() {
     return [
-      { manual: true, text: '<b>Обучение: калькулятор, глава 2 — сложные операции.</b><br>Здесь курс считается не по лесенке рублей: наличные доллары, окно партнёра, евро через USDT. Всё понарошку: в реестр ничего не запишется. Жми «Дальше».' },
+      { manual: true, text: '<b>Обучение: калькулятор, глава 2 — наличные доллары и партнёр.</b><br>Доллары считаются не по лесенке рублей. Разберём окно партнёра: «Из кассы» и расчёт с партнёром в USDT, с шаблонами сообщений ему. Всё понарошку: в реестр ничего не запишется. Жми «Дальше».' },
       { el: tourId('cityBtns'), text: '<b>Город обмена.</b><br>Нажми «Дананг». Если город уже выбран — нажми на него и выбери «Дананг» снова.', cond: function () { return tEl('opCity').value === 'Дананг'; } },
       { el: tourId('valFrom'), acts: ['valTo', 'formTo', 'usdAgeFrom'], text: '<b>Наличные доллары в крипту.</b><br>В «Клиент отдаёт» выбери USD (новые), в «Клиент получает» — USDT. Уже стоит — всё равно нажми на список и выбери.', cond: function () { return tourPair('USD', 'нал', 'USDT', '') && tEl('usdAgeFrom').value === 'новые' && W.mode === 'direct'; } },
       { el: tourId('sumFrom'), inputId: 'sumFrom', text: '<b>Сумма клиента.</b><br>Впиши 1 000 — столько долларов отдаёт клиент.', cond: function () { return tourPair('USD', 'нал', 'USDT', '') && tourInput('sumFrom', 1000); } },
       { el: tourId('btnCalc'), text: '<b>Нажми «Посчитать».</b><br>По наличным долларам калькулятор сначала спросит, куда они идут: откроется окно партнёра.', cond: function () { return tourModalOpen() || tourCalced('direct', 'sumTo', 'USD'); } },
-      { el: tourQ('#partnerModal .pm-card'), text: '<b>Окно партнёра.</b><br>Доллары остаются у нас в кассе — нажми «Из кассы», потом «Рассчитать». Если меняем их у партнёра — выбираем, в чём с ним считаемся (VND нал или USDT), и вписываем его курс.', cond: function () { return !tourModalOpen() && tourCalced('direct', 'sumTo', 'USD'); } },
-      { el: tourId('calcResult'), manual: true, text: '<b>Доллары в крипту</b> считаются по проценту USD-USDT из таблицы «Курсы», лесенки здесь нет. «Из кассы» — 1 $ идёт за 1 USDT, а процент — наш доход.<br>Под результатом видно, что выбрано в окне партнёра, и есть кнопка «Изменить курс партнёра».' },
-      { el: tourId('usdAgeBoxFrom'), manual: true, text: '<b>Новые и старые доллары.</b><br>Старые доллары принимаем только через партнёра: после выбора «старые» калькулятор попросит цену партнёра за 1 $ и посчитает клиента по ней. В кассе старые доллары не оставляем.' },
-      { el: tourId('valFrom'), acts: ['valTo', 'formTo', 'sumFrom', 'btnCalc'], text: '<b>Евро в донги.</b><br>Выбери EUR → VND нал, впиши 200 и нажми «Посчитать» — откроется окно партнёра.', cond: function () { return tourPair('EUR', 'нал', 'VND', 'нал') && (tourModalOpen() || tourCalced('direct', 'sumTo', 'EUR')); } },
-      { el: tourQ('#partnerModal .pm-card'), text: '<b>Евро всегда идут через партнёра.</b><br>Выбери «VND нал» и впиши учебный курс 27 000 — столько донгов партнёр даёт за 1 €. Нажми «Рассчитать».', cond: function () { return !tourModalOpen() && tourCalced('direct', 'sumTo', 'EUR'); } },
-      { el: tourId('calcResult'), manual: true, text: '<b>Евро в донги</b> калькулятор считает через USDT: сначала евро в USDT, потом USDT в донги по курсу для клиентов.<br>Курс партнёра виден под результатом, поменять его можно кнопкой «Изменить курс партнёра».' },
+      { el: tourQ('#partnerModal .pm-card'), inModal: true, text: '<b>Окно партнёра.</b><br>Сначала простой путь: доллары остаются у нас в кассе. Нажми «Из кассы», потом «Рассчитать». Расчёт с партнёром разберём через пару шагов.', cond: function () { return !tourModalOpen() && tourCalced('direct', 'sumTo', 'USD') && !!W.lastCalc.partnerInfo && W.lastCalc.partnerInfo.mode === 'cash'; } },
+      { el: tourId('calcResult'), manual: true, text: '<b>Доллары в крипту</b> считаются по проценту USD-USDT из таблицы «Курсы», лесенки здесь нет. «Из кассы» — 1 $ идёт за 1 USDT, а процент — наш доход.<br>Под результатом написано, что выбрано в окне партнёра.' },
+      { manual: true, text: '<b>Если доллары уходят партнёру.</b><br>Когда доллары в кассе не оставляем — продаём их партнёру. Считаемся с ним только в USDT. Открылось окно партнёра и «Из кассы» не наш случай — сразу пиши партнёру:<br><i>Hi! We have 1,000 USD cash, new bills. How much USDT for all?</i><br>(У нас 1 000 $ наличными, новые купюры. Сколько USDT за всё?)<br>Он ответит суммой — например, 1 012 USDT. Печатать текст не нужно: в окне партнёра есть кнопка «Скопировать сообщение партнёру» — сумма уже подставлена.' },
+      { el: function () { return tourModalOpen() ? document.querySelector('#partnerModal .pm-card') : document.querySelector('button[onclick="reopenPartner()"]'); }, inModal: true, text: '<b>Попробуем через партнёра.</b><br>Нажми «Изменить курс партнёра» под результатом, выбери USDT и впиши ответ партнёра — 1 012 — в строку «за все 1 000 USD»: курс за 1 $ посчитается сам, его считать не нужно. Можно и наоборот, вписать курс — сумма посчитается. Нажми «Рассчитать».', cond: function () { return !tourModalOpen() && tourCalced('direct', 'sumTo', 'USD') && !!W.lastCalc.partnerInfo && W.lastCalc.partnerInfo.mode === 'partner' && W.lastCalc.partnerInfo.settle === 'USDT'; } },
+      { el: tourId('calcResult'), manual: true, text: '<b>Теперь доход считается от цены партнёра.</b><br>Под результатом видно его курс; поменять — кнопка «Изменить курс партнёра». Так же работают евро — они всегда идут через партнёра, кассы евро нет.' },
+      { manual: true, text: '<b>Покупаем доллары у партнёра.</b><br>Клиенту нужны доллары на руки — покупаем их у партнёра, тоже за USDT:<br><i>Hi! We need 1,000 USD cash. How much USDT do you want for all?</i><br>(Нам нужны 1 000 $ наличными. Сколько USDT ты хочешь за всё?)' },
+      { el: tourId('usdAgeBoxFrom'), manual: true, text: '<b>Новые и старые доллары.</b><br>Старые доллары принимаем только через партнёра: после выбора «старые» калькулятор попросит цену партнёра за 1 $ и посчитает клиента по ней. В кассе старые не оставляем, и в сообщении партнёру обязательно пиши <i>old bills</i> — цена другая.' },
+      { manual: true, text: '<b>Про донги.</b><br>За донги мы доллары сейчас не покупаем и не продаём. Если вдруг понадобится — вопрос тот же: <i>How many VND for 1 USD cash?</i> (Сколько донгов за 1 $?), а в окне партнёра это «VND нал».' },
       { el: tourId('btnConfirm'), text: '<b>Перенос в реестр.</b><br>Сейчас учебный режим — жми смело, ничего не запишется.', cond: function () { return !!(tourS && tourS.sim); } },
-      { manual: true, done: true, label: 'Готово', text: '<b>Глава 2 пройдена ✓</b><br>Ты умеешь: наличные доллары в крипту, окно партнёра, старые доллары, евро в донги через USDT. Отметка о прохождении видна владельцу.' }
+      { manual: true, done: true, label: 'Готово', text: '<b>Глава 2 пройдена ✓</b><br>Ты умеешь: доллары в крипту, окно партнёра — «Из кассы» и расчёт с партнёром в USDT, знаешь шаблоны сообщений партнёру, про старые доллары и донги. Отметка о прохождении видна владельцу.' }
     ];
   }
   function tourSteps3() {
@@ -2975,7 +2916,21 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       { el: tourId('btnConfirm'), text: '<b>Перенос в реестр.</b><br>Все обмены переносятся вместе одной кнопкой. Сейчас учебный режим — жми смело, ничего не запишется.', cond: function () { return !!(tourS && tourS.sim); } },
       { manual: true, done: true, label: 'Готово', text: '<b>Глава 3 пройдена ✓</b><br>Ты умеешь: несколько валют в одну выдачу, выбор валюты для округления, круглая выдача, доп. обмен под одним номером. Отметка о прохождении видна владельцу.' }
     ];
+  }  function tourSteps4() {
+    return [
+      { manual: true, text: '<b>Обучение: калькулятор, глава 4 — фиксация и перенос в реестр.</b><br>Посчитать — полдела: операция должна правильно записаться. Разберём, что заполняем перед переносом. Всё понарошку: в реестр ничего не запишется. Жми «Дальше».' },
+      { el: tourId('cityBtns'), text: '<b>Город обмена.</b><br>Нажми «Дананг». Если город уже выбран — нажми на него и выбери «Дананг» снова.', cond: function () { return tEl('opCity').value === 'Дананг'; } },
+      { el: tourId('valFrom'), acts: ['formFrom', 'valTo', 'formTo', 'sumFrom', 'btnCalc'], inputId: 'sumFrom', text: '<b>Быстрый расчёт для практики.</b><br>Выбери RUB безнал → VND нал, впиши 15 000 и нажми «Посчитать».', cond: function () { return tourPair('RUB', 'безнал', 'VND', 'нал') && tourInput('sumFrom', 15000) && tourCalced('direct', 'sumTo', 'RUB'); } },
+      { el: tourId('tgAccount'), inputId: 'tgAccount', doneBtn: true, text: '<b>ТГ-аккаунт клиента.</b><br>По нему операция связывается с клиентом в CRM, по нему же цепляются бонусы: если у клиента закреплён бонус, под полем появится подсказка «+1» или «+2» — нажми её, и бонус подставится в расчёт. Впиши test (без @) и нажми «Готово» ниже.', cond: function () { return tourText('tgAccount'); } },
+      { el: tourId('source'), text: '<b>Источник.</b><br>Откуда пришёл клиент — по нему смотрим, какая реклама работает. Нажми на список и выбери любой вариант.', cond: function () { return tEl('source').value !== ''; } },
+      { el: tourId('courier'), text: '<b>Кто выдаёт деньги.</b><br>Курьер или самовывоз — от этого зависит доставка и кто отвечает за выдачу. Нажми на список и выбери.', cond: function () { return tEl('courier').value !== ''; } },
+      { el: tourId('givenCard'), acts: ['givenSame', 'givenAmount'], inputId: 'givenAmount', text: '<b>Расчётная и фактическая суммы.</b><br>«К выдаче» — расчётная. В реестр должна попасть сумма, которую клиент получил на самом деле. Выдали ровно столько — нажми «Выдали как посчитано». Выдали иначе (не было мелких купюр, округлили) — впиши свою сумму и выбери причину расхождения.', cond: function () { return W.parseNum(tEl('givenAmount').value) > 0; } },
+      { manual: true, text: '<b>Операции в Нячанге.</b><br>Там клиента обслуживает партнёр, и при фиксации появляется вопрос «Чьи донги выдал партнёр». Обычно «Партнёр из своих» — донги через нашу кассу не идут, и мы вписываем его курсы: по рублям и по донгам (USDT-VND). «Наши донги» — только когда донги под этот обмен мы вывели и заранее перевели ему. И помни: наличные в Нячанге выдаём только кратно 100 000 ₫.' },
+      { el: tourId('btnConfirm'), text: '<b>Перенос в реестр.</b><br>Кнопка записывает операцию в реестр — по строке на каждую валюту, со всем, что ты заполнил. Сейчас учебный режим — жми смело, ничего не запишется.', cond: function () { return !!(tourS && tourS.sim); } },
+      { manual: true, done: true, label: 'Готово', text: '<b>Глава 4 пройдена ✓</b><br>Ты умеешь: привязать клиента и бонус, указать источник и выдающего, зафиксировать фактическую сумму, знаешь про донги Нячанга. Отметка о прохождении видна владельцу.' }
+    ];
   }
+
   function tourDom() {
     if (tEl('tourHi')) return;
     var hi = document.createElement('div');
@@ -3000,13 +2955,14 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     var navBtn = 'width:auto;margin:0;padding:6px 10px;background:none;color:#4a86e8;font-size:14px;border:1px solid #c3d3f0;border-radius:8px;';
     var nav = '<div style="margin-top:8px;display:flex;justify-content:space-between;gap:8px;">' +
       (tourS.idx > 0 ? '<button type="button" id="tourBackBtn" style="' + navBtn + '" onclick="tour.back()">← Назад</button>' : '<span></span>') +
-      (st.manual ? '<span></span>' : '<button type="button" id="tourFwdBtn" style="' + navBtn + '" onclick="tour.next()">Вперёд →</button>') + '</div>';
+      (st.manual ? '<span></span>' : '<button type="button" id="tourFwdBtn" style="' + navBtn + 'display:none;" onclick="tour.next()">Вперёд →</button>') + '</div>';
     cd.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">' +
       '<b style="font-size:13px;color:#4a86e8;">Глава ' + tourS.ch + ' · шаг ' + (tourS.idx + 1) + ' из ' + tourS.steps.length + '</b>' +
       '<button type="button" style="width:auto;margin:0;padding:2px 10px;background:none;color:#999;font-size:18px;" onclick="tour.exit()">✕</button></div>' +
       '<div>' + st.text + '</div>' +
+      '<div id="tourPmNote" style="display:none;margin-top:6px;color:#c62828;font-size:13px;font-weight:600;">Сначала закончи с окном партнёра: выбери расчёт и нажми «Рассчитать»</div>' +
       (st.doneBtn ? '<button type="button" id="tourDoneBtn" class="btn-calc" style="margin-top:10px;background:#2e7d32;" disabled onclick="tour.done()">Готово</button>' : '') +
-      (st.manual ? '<button type="button" class="btn-calc" style="margin-top:10px;" onclick="tour.next()">' + (st.label || 'Дальше') + '</button>' : '') +
+      (st.manual ? '<button type="button" id="tourManBtn" class="btn-calc" style="margin-top:10px;" onclick="tour.next()">' + (st.label || 'Дальше') + '</button>' : '') +
       nav;
     tourS.shownAt = Date.now();
     tourS.acted = false;
@@ -3067,7 +3023,20 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     var st = tourStep_();
     if (!st) { tourExit(); return; }
     if (tourS.passing) return;
+    var pmOpen = tourModalOpen() && !st.inModal;
+    var fw = tEl('tourFwdBtn');
+    if (fw) {
+      var okc = false;
+      if (st.cond) { try { okc = !!st.cond(); } catch (e) {} }
+      fw.style.display = okc && !pmOpen ? '' : 'none';
+    }
+    var mb = tEl('tourManBtn');
+    if (mb) mb.disabled = pmOpen;
+    var dn = tEl('tourDoneBtn');
+    var pn = tEl('tourPmNote');
+    if (pn) pn.style.display = pmOpen ? '' : 'none';
     if (st.doneBtn) tourDoneSync_(st);
+    if (pmOpen && dn) dn.disabled = true;
     if (tourS.noAuto && !tourS.acted) { tourPlace(); return; }
     if (tourStepOk(st) && Date.now() - (tourS.shownAt || 0) >= TOUR_MIN_MS) { tourPass(st); return; }
     tourPlace();
@@ -3128,14 +3097,14 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   window.tour = {
     start: function (ch) {
       if (tourS) return;
-      if (ch !== 1 && ch !== 2 && ch !== 3) return;
+      if (ch !== 1 && ch !== 2 && ch !== 3 && ch !== 4) return;
       if (W.lastCalc && !window.confirm('Начать обучение? Текущий расчёт в калькуляторе очистится')) return;
       window.crmApp.show('calc');
       try { W.switchTab('direct'); W.resetAfterConfirm(false); W.savedExchanges = []; W.doRenderList(); } catch (e) {}
       tourDom();
       tourSwipeHid = false;
       tourSwipeDone = false;
-      tourS = { ch: ch, idx: 0, steps: ch === 2 ? tourSteps2() : (ch === 3 ? tourSteps3() : tourSteps1()), sim: false, doneSent: false, timer: setInterval(tourTick, 400) };
+      tourS = { ch: ch, idx: 0, steps: ch === 2 ? tourSteps2() : (ch === 3 ? tourSteps3() : (ch === 4 ? tourSteps4() : tourSteps1())), sim: false, doneSent: false, timer: setInterval(tourTick, 400) };
       if (!tourScrollOn) {
         tourScrollOn = true;
         window.addEventListener('scroll', tourRaf, { capture: true, passive: true });
@@ -3281,6 +3250,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   .cal-grid button.sel { background: #4a86e8; color: #fff; font-weight: bold; }
   .cal-grid button.today { border: 2px solid #4a86e8; }
   .cal-grid button:disabled { background: #fafafa; color: #ccc; cursor: default; }
+  #tourManBtn:disabled, #tourDoneBtn:disabled { opacity: 0.45; cursor: default; }
   #partnerModal {
     position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 200;
     background: rgba(0,0,0,0.6); display: none; align-items: center; justify-content: center;
@@ -4233,7 +4203,16 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
 
     <div id="pmRateBox">
       <label id="pmRateLabel">Курс партнёра</label>
-      <input type="text" id="pmRate" inputmode="decimal" autocomplete="off" oninput="fmtInput(this, 4); pmUpdateHint()">
+      <input type="text" id="pmRate" inputmode="decimal" autocomplete="off" oninput="fmtInput(this, 4); pmRateIn()">
+      <div id="pmTotalBox" style="display:none;">
+        <label id="pmTotalLabel">Или сумма за всё</label>
+        <input type="text" id="pmTotal" inputmode="decimal" autocomplete="off" oninput="fmtInput(this, 4); pmTotalIn()">
+        <div class="pm-hint" id="pmTotalHint">Впишите одно из двух: курс за 1 или сумму за всё — второе посчитается само</div>
+      </div>
+      <div id="pmCopyBox" style="display:none;margin-top:6px;">
+        <button type="button" class="link-btn" onclick="pmCopyMsg()">Скопировать сообщение партнёру</button>
+        <span class="pm-hint" id="pmCopied"></span>
+      </div>
     </div>
     <div class="pm-hint" id="pmHint"></div>
     <div class="error" id="pmError" style="display:none;"></div>
@@ -6617,7 +6596,7 @@ function runCalc(payload) {
 }
 
 
-var pmPayload = null, pmSide = '', pmHint = {}, pmChoice = '', pmCur = 'USD', pmOld = false;
+var pmPayload = null, pmSide = '', pmHint = {}, pmChoice = '', pmCur = 'USD', pmOld = false, pmQty = 0;
 var pmLast = {};
 
 function pmKey(p) { return [p.valFrom, p.formFrom, p.valTo, p.formTo].join('|'); }
@@ -6656,6 +6635,9 @@ function openPartnerModal(payload, res) {
   var last = pmLast[pmKey(payload)] || {};
   pmChoice = '';
   document.getElementById('pmRate').value = '';
+  document.getElementById('pmTotal').value = '';
+  pmQty = gives && mode === 'direct' ? (parseNum(payload.sumFrom) || 0) : (!gives && mode === 'reverse' ? (parseNum(payload.sumTo) || 0) : 0);
+  if (isRub) pmQty = 0;
   document.getElementById('partnerModal').style.display = 'flex';
   var pmDef = noCash && last.choice === 'cash' ? 'VND нал' : (last.choice || 'VND нал');
   if (pmOnlyUsdt) pmDef = 'USDT';
@@ -6666,7 +6648,7 @@ function openPartnerModal(payload, res) {
 function pmClose() { document.getElementById('partnerModal').style.display = 'none'; }
 
 function pmPick(choice) {
-  if (choice !== pmChoice) document.getElementById('pmRate').value = '';
+  if (choice !== pmChoice) { document.getElementById('pmRate').value = ''; document.getElementById('pmTotal').value = ''; }
   pmChoice = choice;
   document.getElementById('pmBtnVnd').classList.toggle('on', choice === 'VND нал');
   document.getElementById('pmBtnUsdt').classList.toggle('on', choice === 'USDT');
@@ -6683,7 +6665,47 @@ function pmPick(choice) {
       document.getElementById('pmRateLabel').innerText = (gives ? 'Курс партнёра на покупку ' + pmCur + ': ' : 'Курс партнёра на продажу ' + pmCur + ': ') + unit + ' за 1 ' + pmCur;
     }
   }
+  var tb = document.getElementById('pmTotalBox');
+  tb.style.display = !cash && pmQty > 0 ? 'block' : 'none';
+  document.getElementById('pmCopyBox').style.display = !cash && pmCur !== 'RUB' ? 'block' : 'none';
+  document.getElementById('pmCopied').textContent = '';
+  if (!cash && pmQty > 0) {
+    var tu = choice === 'USDT' ? 'USDT' : 'VND';
+    document.getElementById('pmTotalLabel').innerText = (gives ? 'Или сколько ' + tu + ' партнёр даёт за все ' : 'Или сколько ' + tu + ' партнёр хочет за все ') + fmtMoney(pmQty, pmCur) + ' ' + pmCur;
+  }
   document.getElementById('pmError').style.display = 'none';
+  pmUpdateHint();
+}
+
+function pmMsgText_() {
+  var unit = pmChoice === 'USDT' ? 'USDT' : 'VND';
+  var qty = pmQty > 0 ? String(pmQty) : '';
+  var cash = ' ' + pmCur + ' cash' + (pmCur === 'USD' ? (pmOld ? ', old bills' : ', new bills') : '');
+  if (pmSide === 'gives') {
+    return qty ? 'Hi! We have ' + qty + cash + '. How much ' + unit + ' for all?'
+      : 'Hi! We have' + cash + '. How much ' + unit + ' per 1 ' + pmCur + '?';
+  }
+  return qty ? 'Hi! We need ' + qty + cash + '. How much ' + unit + ' do you want for all?'
+    : 'Hi! We need' + cash + '. How much ' + unit + ' per 1 ' + pmCur + ' do you want?';
+}
+
+function pmCopyMsg() { copyText(pmMsgText_(), document.getElementById('pmCopied')); }
+
+function pmNumStr_(v, dec) {
+  var m = Math.pow(10, dec);
+  return String(Math.round(v * m) / m).replace('.', ',');
+}
+
+function pmRateIn() {
+  var rate = parseNum(document.getElementById('pmRate').value);
+  if (pmQty > 0 && !isNaN(rate) && rate > 0) document.getElementById('pmTotal').value = pmNumStr_(rate * pmQty, pmChoice === 'USDT' ? 2 : 0);
+  pmUpdateHint();
+}
+
+function pmTotalIn() {
+  var total = parseNum(document.getElementById('pmTotal').value);
+  if (pmQty > 0 && !isNaN(total) && total > 0) document.getElementById('pmRate').value = pmNumStr_(total / pmQty, pmChoice === 'USDT' ? 4 : 2);
+  else if (pmQty > 0) document.getElementById('pmRate').value = '';
   pmUpdateHint();
 }
 
