@@ -1928,7 +1928,27 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     '<div style="color:#777;font-size:14px;">Скоро откроем</div></div>';
   var CAB_PANEL = '<div id="crmCabHome"><div class="card"><h3>Кабинет</h3><div id="crmCabWho" style="font-size:15px;"></div>' +
     '<div id="crmCabStats"><div class="help">Загружаю статистику…</div></div></div>' +
-    '<div class="card"><h3>Обучение</h3><div id="crmTrainList"><div class="help">Загружаю…</div></div></div><div id="crmCabAdmin"></div></div>';
+    '<div class="card"><h3>Обучение</h3><div id="crmTrainList"><div class="help">Загружаю…</div></div></div><div id="crmCabAdmin"></div>' +
+    '<div class="card"><button type="button" class="btn-calc" id="crmVerBtn" style="margin:0;" onclick="crmCab.open(\'crmVerPanel\')">Версия CRM</button></div></div>';
+  var VER_PANEL = '<div id="crmVerBody"><div class="help">Загружаю…</div></div>';
+  function verLoad() {
+    var box = opsEl('crmVerBody');
+    if (!box) return;
+    box.innerHTML = '<div class="help">Загружаю…</div>';
+    crmFetch('/crm/version', {}, 'POST', function (r) {
+      if (!r || r.error) { box.innerHTML = '<div class="help">Не загрузилось: ' + opsEsc((r && r.error) || 'нет ответа') + '</div>'; return; }
+      box.innerHTML = '<div class="card"><h3 style="margin-bottom:0;">Версия CRM ' + opsEsc(r.version) + '</h3></div>' +
+        (r.releases || []).map(function (x, i) {
+          return '<details class="card"' + (i ? '' : ' open') + '><summary style="cursor:pointer;font-weight:700;">' + opsEsc(x.v) +
+            ' <span style="color:#777;font-weight:400;font-size:13px;">· ' + opsEsc(x.date) + '</span></summary>' +
+            x.groups.map(function (g) {
+              return '<div style="font-size:13px;color:#777;font-weight:700;margin:12px 0 2px;">' + opsEsc(g.title) + '</div>' +
+                '<ol style="margin:0;padding-left:22px;font-size:14px;line-height:1.45;">' +
+                g.items.map(function (t) { return '<li style="margin:4px 0;">' + opsEsc(t) + '</li>'; }).join('') + '</ol>';
+            }).join('') + '</details>';
+        }).join('');
+    }, function (e) { box.innerHTML = '<div class="help">Не загрузилось: ' + opsEsc(String((e && e.message) || e)) + '</div>'; });
+  }
   function clShow(which) {
     var l = opsEl('crmClFeed'), c = opsEl('crmClCard');
     if (l) l.style.display = which === 'feed' ? 'block' : 'none';
@@ -2516,7 +2536,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   }
   window.crmCab = {
     home: function () {
-      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel', 'crmRepPanel'].forEach(function (id) { var el = opsEl(id); if (el) el.style.display = 'none'; });
+      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel', 'crmRepPanel', 'crmVerPanel'].forEach(function (id) { var el = opsEl(id); if (el) el.style.display = 'none'; });
       var home = opsEl('crmCabHome');
       if (home) home.style.display = 'block';
       var adm = opsEl('crmCabAdmin');
@@ -2538,7 +2558,8 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
           : '');
       tourTrainRender();
       crmFetch('/crm/stats', {}, 'POST', function (r) {
-        var who = opsEl('crmCabWho'), st = opsEl('crmCabStats');
+        var who = opsEl('crmCabWho'), st = opsEl('crmCabStats'), vb = opsEl('crmVerBtn');
+        if (vb && r && r.version) vb.textContent = 'Версия CRM ' + r.version;
         if (who && r && r.me) who.innerHTML = '<b>' + opsEsc(r.me.name) + '</b> <span style="color:#777;font-size:13px;">· ' + opsEsc(r.me.role) + '</span>';
         if (!st || !r || r.error) { if (st && r && r.error) st.innerHTML = '<div class="help">' + opsEsc(r.error) + '</div>'; return; }
         st.innerHTML = '<h3 style="margin:12px 0 4px;">Сейчас</h3>' +
@@ -2565,12 +2586,13 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       });
     },
     open: function (id) {
-      if (crmRole() !== 'owner' || (!crmAdmin() && id !== 'crmRepPanel')) return;
+      if (id !== 'crmVerPanel' && (crmRole() !== 'owner' || (!crmAdmin() && id !== 'crmRepPanel'))) return;
       var rdb = opsEl('crmRepDebtBtn');
       if (rdb) rdb.style.display = crmAdmin() ? '' : 'none';
       var home = opsEl('crmCabHome');
       if (home) home.style.display = 'none';
-      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel', 'crmRepPanel'].forEach(function (x) { var el = opsEl(x); if (el) el.style.display = x === id ? 'block' : 'none'; });
+      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel', 'crmRepPanel', 'crmVerPanel'].forEach(function (x) { var el = opsEl(x); if (el) el.style.display = x === id ? 'block' : 'none'; });
+      if (id === 'crmVerPanel') { verLoad(); try { window.scrollTo(0, 0); } catch (e) {} }
       if (id === 'crmOpsPanel') window.crmOps.load();
       if (id === 'crmSecPanel') window.crmSec.load();
       if (id === 'crmStPanel') window.crmSt.load();
@@ -2750,7 +2772,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       });
       var stub = opsEl('crmTab_stub');
       if (stub) stub.style.display = blocked ? 'block' : 'none';
-      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel', 'crmRepPanel'].forEach(function (id) { var el = opsEl(id); if (el && key !== 'cab') el.style.display = 'none'; });
+      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel', 'crmRepPanel', 'crmVerPanel'].forEach(function (id) { var el = opsEl(id); if (el && key !== 'cab') el.style.display = 'none'; });
       pcTop();
       if (blocked) return;
       if (key === 'feed' && !(opts && opts.keep)) window.crmDeals.load();
@@ -2859,7 +2881,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       d.id = x[0]; d.style.display = 'none'; d.innerHTML = x[1];
       app.appendChild(d);
     });
-    [['crmOpsPanel', OPS_PANEL], ['crmStPanel', ST_PANEL], ['crmRpPanel', RP_PANEL], ['crmChPanel', CH_PANEL], ['crmSecPanel', SEC_PANEL], ['crmPrPanel', PR_PANEL], ['crmDebtPanel', DEBT_PANEL], ['crmRepPanel', REP_PANEL]].forEach(function (x) {
+    [['crmOpsPanel', OPS_PANEL], ['crmStPanel', ST_PANEL], ['crmRpPanel', RP_PANEL], ['crmChPanel', CH_PANEL], ['crmSecPanel', SEC_PANEL], ['crmPrPanel', PR_PANEL], ['crmDebtPanel', DEBT_PANEL], ['crmRepPanel', REP_PANEL], ['crmVerPanel', VER_PANEL]].forEach(function (x) {
       var d = document.createElement('div');
       d.id = x[0]; d.style.display = 'none';
       d.innerHTML = '<button type="button" style="width:auto;margin:0 0 8px;padding:7px 14px;background:#ECE4F3;color:#2B3E2B;border-radius:999px;font-weight:700;" onclick="crmCab.home()">← Кабинет</button>' + x[1];
@@ -2903,7 +2925,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   function opsTrainTxt(t) {
     if (!t) return '';
     var out = [];
-    for (var i = 1; i <= 3; i++) if (t[String(i)]) out.push('гл.' + i + ' ✓ ' + t[String(i)]);
+    for (var i = 1; i <= TOUR_CHAPTERS.length; i++) if (t[String(i)]) out.push('гл.' + i + ' ✓ ' + t[String(i)]);
     return out.length ? ' · обучение: ' + out.join(', ') : '';
   }
   var TOUR_CHAPTERS = [[1, 'Базовые обмены'], [2, 'Доллары и партнёр'], [3, 'Мультивалютка и доп. обмен'], [4, 'Фиксация и перенос'], [5, 'Нячанг']];
