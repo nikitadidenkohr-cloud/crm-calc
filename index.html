@@ -462,7 +462,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     }
   }
   window.crmInlineOffer = crmInlineOffer;
-  var inlOf = { num: '', reqs: [], form: null, timer: null };
+  var inlOf = { num: '', nets: [], form: null, timer: null };
   function crmSwitchInline(q) {
     if (!tg || typeof tg.switchInlineQuery !== 'function' || (tg.isVersionAtLeast && !tg.isVersionAtLeast('6.7'))) return false;
     if (window.CRM_INLINE) tg.switchInlineQuery(q);
@@ -490,27 +490,17 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   }
   function crmReqKey(rq) {
     rq = rq || {};
-    if (rq.kind === 'net') return 'net:' + rq.network;
-    return rq.id ? rq.kind + ':' + rq.id : (rq.kind || '');
+    if (rq.kind === 'uid') return 'net:UID';
+    return rq.kind === 'net' || rq.kind === 'wallet' ? 'net:' + rq.network : (rq.kind || '');
   }
   function crmReqVal(v) {
     var i = String(v || '').indexOf(':');
-    if (i < 0) return { kind: String(v || '') };
-    return v.slice(0, i) === 'net' ? { kind: 'net', network: v.slice(i + 1) } : { kind: v.slice(0, i), id: v.slice(i + 1) };
+    return i < 0 ? { kind: String(v || '') } : { kind: 'net', network: v.slice(i + 1) };
   }
-  function crmReqOpts(reqs, nets, sel) {
+  function crmReqOpts(nets, sel) {
     var esc = function (s) { return String(s === undefined || s === null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
     var o = function (v, t) { return '<option value="' + esc(v) + '"' + (v === sel ? ' selected' : '') + '>' + esc(t) + '</option>'; };
-    var w = (reqs || []).filter(function (r) { return r.kind === 'wallet'; }), seen = {}, coin = '';
-    (nets || []).concat(w.map(function (r) { return r.network; })).forEach(function (n) {
-      var k = String(n || '').toLowerCase();
-      if (!k || seen[k]) return;
-      seen[k] = true;
-      var mine = w.filter(function (r) { return String(r.network || '').toLowerCase() === k; });
-      coin += mine.length ? mine.map(function (r) { return o('wallet:' + r.id, r.network + (mine.length > 1 ? ' \u2026' + String(r.value).slice(-4) : '')); }).join('') : o('net:' + n, n);
-    });
-    var uids = (reqs || []).filter(function (r) { return r.kind === 'uid'; });
-    coin += uids.length ? uids.map(function (r) { return o('uid:' + r.id, 'UID' + (uids.length > 1 ? ' \u2026' + String(r.value).slice(-4) : '')); }).join('') : o('net:UID', 'UID');
+    var coin = (nets || []).filter(function (n) { return n && n !== 'UID'; }).concat(['UID']).map(function (n) { return o('net:' + n, n); }).join('');
     return o('', '\u2014 выберите') + '<optgroup label="Наличные">' + o('cash', 'Наличные') + '</optgroup>' +
       '<optgroup label="Рубли">' + o('qr', 'QR') + o('card', 'СБП / номер карты') + '</optgroup>' +
       '<optgroup label="USDT">' + coin + '</optgroup><optgroup label="Донги">' + o('vnd', 'Вьетнамский счёт') + '</optgroup>';
@@ -549,7 +539,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       inlOfInput('crmIoGet', 'Клиент получает', f.get, 'например 12 500 000 \u20ab') +
       '<div id="crmIoAddrBox" style="display:' + (kind === 'courier' ? 'block' : 'none') + ';">' + inlOfInput('crmIoAddr', 'Адрес', f.address, 'ссылка на карту или адрес', true) + '</div>' +
       inlOfInput('crmIoTime', 'Время (необязательно)', f.time, 'например 16.00') +
-      '<label style="margin-top:6px;">Чем платит клиент, наши реквизиты</label><select id="crmIoReq" onchange="crmInlOf.input()">' + crmReqOpts(inlOf.reqs, inlOf.nets, '') + '</select>' +
+      '<label style="margin-top:6px;">Чем платит клиент</label><select id="crmIoReq" onchange="crmInlOf.input()">' + crmReqOpts(inlOf.nets, '') + '</select>' +
       '<div style="font-size:12px;color:#777;margin-top:8px;">Клиент увидит:</div>' +
       '<pre id="crmIoPrev" style="white-space:pre-wrap;word-break:break-word;background:#f5f5f5;border-radius:8px;padding:8px;font:inherit;font-size:13px;margin:2px 0 0;"></pre>' +
       '<div id="crmIoMiss" style="font-size:12px;color:#c62828;"></div>' +
@@ -568,7 +558,6 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     form.innerHTML = '<div class="help">Готовлю заявку…</div>';
     crmFetch('/crm/offer/draft/ctx', {}, 'POST', function (c) {
       if (!c || c.error) { form.innerHTML = '<div class="help" style="color:#c62828;">' + opsEsc((c && c.error) || 'Не загрузилось') + '</div>'; return; }
-      inlOf.reqs = c.requisites || [];
       inlOf.nets = c.networks || [];
       inlOfRender(form, { give: f.give, get: f.get, address: '', time: '' }, kind);
     }, function (e) { form.innerHTML = '<div class="help" style="color:#c62828;">Не получилось: ' + opsEsc(String((e && e.message) || e)) + '</div>'; });
@@ -660,11 +649,37 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     if (!on && !has) return;
     var d = document.createElement('div');
     d.id = 'crmAtmNote';
-    d.style.cssText = 'text-align:center;margin-top:8px;font-size:13px;';
+    d.style.cssText = 'text-align:center;margin:8px 0 16px;font-size:13px;';
     d.innerHTML = (on ? '<div style="color:#2e7d32;">\ud83c\udfe7 Банкомат: доставка не вычтена</div>' : '') +
       '<button type="button" style="width:auto;margin:4px 0 0;padding:8px 14px;background:#eee;color:#333;" onclick="crmAtm(' + (on ? 'false' : 'true') + ')">' +
       (on ? 'Деньги везёт курьер' : '\ud83c\udfe7 Выдача в банкомате, без доставки') + '</button>';
     out.appendChild(d);
+  }
+  function vndInFix(p) {
+    if (!p || p.mode !== 'direct' || p.facts || p.editDay || p.pairs || p.valFrom !== 'VND' || p.formFrom !== 'нал') return 0;
+    if (p.valTo === 'USDT' || (p.valTo === 'RUB' && p.formTo === 'безнал')) return 0;
+    var v = Math.round(Number(p.sumFrom)), dn = Math.floor(v / 100000) * 100000, el = document.getElementById('sumFrom');
+    if (!(v > 0) || v === dn) return 0;
+    p.sumFrom = dn > 0 && v - dn <= 40000 ? dn : dn + 100000;
+    if (el) el.value = window.fmtMoney(p.sumFrom, 'VND');
+    return v;
+  }
+  function vndInNote(res, was) {
+    var out = document.getElementById('calcResult'), city = document.getElementById('opCity');
+    if (!out || !res || res.error) return;
+    if (res.r100 && res.r100.mustIn && !(city && city.value === 'Нячанг')) Array.prototype.forEach.call(out.querySelectorAll('div'), function (x) {
+      if (!x.children.length && /^Нячанг: наличные/.test(x.textContent)) x.textContent = x.textContent.replace('Нячанг: наличные', 'Наличные донги');
+    });
+    was = was || (res.roundIn && res.roundIn.from);
+    var mo = res.merge && res.merge.round100;
+    if (!was && !mo) return;
+    var d = document.createElement('div');
+    d.id = 'crmVndIn';
+    d.style.cssText = 'text-align:center;color:#b45f06;font-size:13px;margin-top:4px;';
+    d.textContent = was ? 'Округлено с ' + window.fmtMoney(was, 'VND') + ' ₫: наличные донги принимаем кратно 100 000 ₫'
+      : 'Выдача округлена до 100 000 ₫, по курсам насчитано ' + window.fmtMoney(mo.from, 'VND') + ' ₫';
+    var r = out.querySelector('.result');
+    if (r && r.nextSibling) out.insertBefore(d, r.nextSibling); else out.appendChild(d);
   }
   function atmRecalc() {
     var b = document.getElementById('btnConfirm'), c = document.getElementById('comment');
@@ -701,9 +716,9 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   function dispatch(name, args, st) {
     var ok = st.ok, fail = st.fail, user = st.user;
     if ((name === 'calculateFromClient' || name === 'calcMultiFromClient') && ok) {
-      var okC = ok, asked = args[0], noDlv = atmOn(asked);
+      var okC = ok, asked = args[0], noDlv = atmOn(asked), vndWas = vndInFix(asked);
       if (noDlv) args = [Object.assign({}, asked, { noDelivery: true })];
-      ok = function (res, u) { okC(res, u); try { atmNote(res, asked, noDlv); } catch (e) {} };
+      ok = function (res, u) { okC(res, u); try { vndInNote(res, vndWas); } catch (e) {} try { atmNote(res, asked, noDlv); } catch (e) {} };
     }
     if (name === 'loginFromClient' && ok) {
       var okL = ok, failL = fail;
@@ -1414,7 +1429,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       dlOfferInput('crmOfGet', 'Клиент получает', f.get, 'сумма из калькулятора, например 478,3027 USDT') +
       (st.kind === 'courier' ? dlOfferInput('crmOfAddr', 'Адрес', f.address, 'ссылка на карту или адрес', true) : '') +
       dlOfferInput('crmOfTime', 'Время (необязательно)', f.time, 'например 16.00') +
-      '<label style="margin-top:6px;">Чем платит клиент, наши реквизиты</label><select id="crmOfReq" onchange="crmDeals.offerInput()">' + crmReqOpts(st.requisites, st.networks, crmReqKey(rq)) + '</select>' +
+      '<label style="margin-top:6px;">Чем платит клиент</label><select id="crmOfReq" onchange="crmDeals.offerInput()">' + crmReqOpts(st.networks, crmReqKey(rq)) + '</select>' +
       '<div style="font-size:12px;color:#777;margin-top:8px;">Клиент увидит:</div>' +
       '<pre id="crmOfPrev" style="white-space:pre-wrap;word-break:break-word;background:#f5f5f5;border-radius:8px;padding:8px;font:inherit;font-size:13px;margin:2px 0 0;">' + opsEsc(st.preview || '') + '</pre>' +
       '<div id="crmOfMiss" style="font-size:12px;color:#c62828;">' + opsEsc(gate) + '</div>' +
@@ -2512,7 +2527,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
             '<input type="text" id="crmReqVal" placeholder="адрес кошелька или UID" style="' + inp + 'margin-top:4px;">' +
             '<button type="button" class="btn-calc" onclick="crmChannels.reqAdd()">Добавить реквизит</button>' +
             '<div id="crmReqMsg" style="margin-top:4px;"></div>' +
-            '<div class="help">Все сети из списка выше видны в заявке. Пока у сети нет адреса, заявку с ней не отправить. Наличные, QR, «СБП / номер карты» и вьетнамский счёт настраивать не нужно.</div>';
+            '<div class="help">Клиенту в заявке уходит только способ оплаты или название сети. Адреса и UID отсюда в заявку не попадают.</div>';
         }, function (e) { box.innerHTML = '<div class="help">Не получилось: ' + opsEsc(String((e && e.message) || e)) + '</div>'; });
       }, function (e) { box.innerHTML = '<div class="help">Не получилось: ' + opsEsc(String((e && e.message) || e)) + '</div>'; });
     },
@@ -3695,6 +3710,36 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       { manual: true, done: true, label: 'Готово', text: '<b>Глава 3 пройдена ✓</b><br>Ты умеешь: несколько валют в одну выдачу, выбор валюты для округления, круглая выдача, доп. обмен под одним номером. Отметка о прохождении видна владельцу.' }
     ];
   }
+  function tourWrEl(i, cls) {
+    return function () { var r = document.querySelectorAll('#wrRows .wr-row')[i]; return r ? r.querySelector(cls) : null; };
+  }
+  function tourWrSum(i) {
+    var s = Math.round(parseFloat(tEl('rubCard').getAttribute('data-sum')) || 0), a = Math.max(1, Math.round(s * 2 / 3000) * 1000);
+    if (a >= s) a = Math.ceil(s / 2);
+    return i ? s - a : a;
+  }
+  function tourWrStep(i, cls, text, ok) {
+    var el = tourWrEl(i, cls), id = 'tourWr' + i + (cls === '.wr-sum' ? 's' : 'r');
+    return { el: el, inputId: id, needModal: 'wrModal', skip: tourWrSkip, onEnter: function () { var x = el(); if (x) x.id = id; }, text: text, cond: function () { var x = el(), v = W.parseNum(x ? x.value : ''); return v > 0 && ok(v); } };
+  }
+  function tourWrSkip() { return !tourModalOpen('wrModal') && !!W.wrState; }
+  function tourWrRate(v, want) { return Math.abs(v - want) < 0.005 || (v >= 40 && v <= 200 && !!(tourS && tourS.blurred)); }
+  function tourStepsPays() {
+    return [
+      { manual: true, text: '<b>А если клиент платил частями?</b><br>Деньги пришли двумя-тремя переводами, и курс у каждого свой. Тогда «Приняли в крипте» не подходит: у каждого платежа должна быть своя сумма и свой курс. Попробуем на этом же обмене.' },
+      { el: tourId('rubAllCheck'), skip: function () { return tEl('rubAllCheck').checked === false; }, text: '<b>Сначала убери одну галочку.</b><br>Сними «Приняли в крипте»: вместе эти два варианта не работают.', cond: function () { return tEl('rubAllCheck').checked === false; } },
+      { el: tourId('wrCheck'), opens: 'wrModal', text: '<b>Несколько платежей.</b><br>Отметь «Приняли рубли в несколько платежей». Откроется окно.', cond: function () { return tourModalOpen('wrModal') || !!W.wrState; } },
+      tourWrStep(0, '.wr-sum', function () { return '<b>Платёж 1: сумма.</b><br>Сколько рублей пришло первым переводом. Впиши ' + W.fmtMoney(tourWrSum(0), 'RUB') + '.'; }, function (v) { return Math.abs(v - tourWrSum(0)) < 0.5; }),
+      tourWrStep(0, '.wr-rate', '<b>Платёж 1: курс.</b><br>Сколько рублей за 1 USDT. Партнёр прислал только USDT — раздели рубли на USDT. Впиши 88,5.', function (v) { return tourWrRate(v, 88.5); }),
+      tourWrStep(1, '.wr-sum', function () { return '<b>Платёж 2: сумма.</b><br>Впиши остаток: ' + W.fmtMoney(tourWrSum(1), 'RUB') + '. Вместе платежи должны дать всю сумму клиента.'; }, function (v) { return Math.abs(v - tourWrSum(1)) < 0.5; }),
+      tourWrStep(1, '.wr-rate', '<b>Платёж 2: курс.</b><br>У второго перевода курс свой. Впиши 87,9.', function (v) { return tourWrRate(v, 87.9); }),
+      { el: tourId('wrAddBtn'), needModal: 'wrModal', skip: tourWrSkip, manual: true, text: '<b>Платежей больше двух?</b><br>Для каждого следующего жми «+ Добавить платёж». Лишний убирает крестик справа. Сейчас хватит двух.' },
+      { el: function () { return document.querySelector('#wrModal .btn-calc'); }, needModal: 'wrModal', skip: tourWrSkip, text: '<b>Нажми «Проверить».</b><br>Калькулятор сверит платежи с суммой клиента. Не сошлось — покажет, на сколько.', cond: function () { return !!W.wrComputed; } },
+      { el: tourId('wrRes'), needModal: 'wrModal', skip: tourWrSkip, manual: true, text: '<b>Что запишется.</b><br>Каждый платёж — отдельная строка в реестре со своим курсом. USDT посчитаны сами. Средний курс считать не нужно.' },
+      { el: tourId('wrApplyBtn'), needModal: 'wrModal', skip: tourWrSkip, text: '<b>Нажми «Применить к операции».</b><br>Без этого платежи не сохранятся.', cond: function () { return !tourModalOpen('wrModal') && !!W.wrState; } },
+      { el: tourId('wrSummary'), manual: true, text: '<b>Готово.</b><br>Здесь видно, сколько платежей внесено. Ошибся — жми «Изменить».' }
+    ];
+  }
   function tourSteps4() {
     return [
       { manual: true, text: '<b>Обучение: калькулятор, глава 4 — фиксация и перенос.</b><br>Посчитать — полдела: операция должна правильно записаться. Пройдём обмен в Дананге и заполним всё, что нужно для переноса. Всё понарошку: в реестр ничего не запишется.' },
@@ -3711,13 +3756,14 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       { el: tourId('tgAccount'), inputId: 'tgAccount', doneBtn: true, text: '<b>ТГ-аккаунт клиента.</b><br>По нему потом находим обмены клиента в реестре. Впиши test (без @) и нажми «Готово» ниже.', cond: function () { return tourText('tgAccount'); } },
       { el: tourId('source'), text: '<b>Источник.</b><br>Откуда пришёл клиент — по нему смотрим, какая реклама работает. Выбери любой вариант.', cond: function () { return tEl('source').value !== ''; } },
       { el: tourId('rubAllCheck'), text: '<b>Рубли на входе.</b><br>Клиент перевёл рубли партнёру, а партнёр прислал нам USDT. Отметь «Приняли в крипте».', cond: function () { return tEl('rubAllCheck').checked === true; } },
-      { el: tourId('rubUsdt'), inputId: 'rubUsdt', text: '<b>Сколько USDT пришло.</b><br>Впиши 170 — учебная сумма за эти 15 000 ₽. Без неё операция не перенесётся.', cond: function () { return tourInput('rubUsdt', 170); } },
+      { el: tourId('rubUsdt'), inputId: 'rubUsdt', text: '<b>Сколько USDT пришло.</b><br>Впиши 170 — учебная сумма за эти 15 000 ₽. Без неё операция не перенесётся.', cond: function () { return tourInput('rubUsdt', 170); } }
+    ].concat(tourStepsPays(), [
       { el: tourId('givenAmount'), inputId: 'givenAmount', text: function () { return '<b>Фактическая сумма.</b><br>В реестр идёт то, что клиент получил на самом деле. Представь: мелких купюр не было, и курьер выдал меньше. Впиши ' + W.fmtMoney(tourGivenAim(), 'VND') + '.'; }, cond: tourGivenOff },
       { el: tourId('givenReason'), skip: function () { return !tourGivenOff() || !tEl('givenReason') || tEl('givenReason').options.length < 2; }, text: '<b>Причина расхождения.</b><br>Сумма не совпала с расчётом, поэтому появился этот список. Выбери причину.', cond: function () { return tEl('givenReason').value !== ''; } },
       { el: tourId('givenSame'), manual: true, text: '<b>А если выдали ровно по расчёту</b> — жми «Выдали как посчитано», и причина не нужна. Сейчас не нажимай: оставим расхождение.' },
       { el: tourId('btnConfirm'), text: '<b>Перенос в реестр.</b><br>Кнопка записывает операцию со всем, что ты заполнил. Сейчас учебный режим — жми смело, ничего не запишется.', cond: function () { return !!(tourS && tourS.sim); } },
-      { manual: true, done: true, label: 'Готово', text: '<b>Глава 4 пройдена ✓</b><br>Ты умеешь: указать оператора, курьера, номер заявки и источник, внести USDT за рубли и записать расхождение с причиной. Обмены в Нячанге — в главе 5. Отметка о прохождении видна владельцу.' }
-    ];
+      { manual: true, done: true, label: 'Готово', text: '<b>Глава 4 пройдена ✓</b><br>Ты умеешь: указать оператора, курьера, номер заявки и источник, внести USDT за рубли, разбить рубли на несколько платежей и записать расхождение с причиной. Обмены в Нячанге — в главе 5. Отметка о прохождении видна владельцу.' }
+    ]);
   }
   function tourNhCity(title, note) {
     return { el: tourId('cityBtns'), onEnter: tourFresh, text: '<b>' + title + '</b><br>' + note + 'Выбери город «Нячанг».', cond: function () { return tEl('opCity').value === 'Нячанг'; } };
@@ -4377,16 +4423,9 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
         <option value="старые">старые</option>
       </select>
     </div>
-    <div id="netBoxFrom" style="display:none;">
-      <label>Куда пришло</label>
-      <select id="recvNet" autocomplete="off">
-        <option value="Bybit" selected>Bybit</option>
-        <option value="TRC20">TRC20</option>
-        <option value="BEP20">BEP20</option>
-        <option value="ERC20">ERC20</option>
-        <option value="Aptos">Aptos</option>
-        <option value="Solana">Solana</option>
-      </select>
+    <div id="pmBoxFrom">
+      <label>Способ оплаты</label>
+      <select id="payMethod" autocomplete="off" onchange="paymTouch('main')"></select>
     </div>
   </div>
   <div id="usdAgeInfoFrom" class="ou-info" style="display:none;"></div>
@@ -5577,7 +5616,8 @@ function resetAfterConfirm(keepDate) {
   mcN = { From: 1, To: 1 };
   rateBonus = 0;
   var psel = document.getElementById('promoSel'); if (psel) psel.value = '';
-  var rne = document.getElementById('recvNet'); if (rne) { rne.value = 'Bybit'; netSync_('From'); }
+  paymTouched = {};
+  paymSync_('From', 1);
   mcExtra = {}; mcLastB = null; mcRoundK = 0; mcR100Pin = null; mcR100Last = null; mcPmQueue = []; mcRoQueue = []; mcRoRow = 0;
   ouResetAll_();
   mcSync(); mcBanSync();
@@ -5950,13 +5990,35 @@ function sumDec(side) {
   return c === 'VND' ? 2 : decFor(c);
 }
 
-function netSync_(side) {
+var PM_NETWORKS = ['TRC20', 'ERC20', 'BEP20', 'Aptos', 'Solana'];
+var paymTouched = {};
+function paymTouch(key) { paymTouched[key] = true; }
+function paymListFor_(cur, form) {
+  if (cur === 'USDT') return ['UID'].concat(PM_NETWORKS);
+  if (cur === 'RUB' && form === 'безнал') return ['СБП / номер карты', 'QR'];
+  if (cur === 'VND' && form === 'безнал') return ['Вьетнамский счёт'];
+  return ['Наличные'];
+}
+function paymSelFor_(i) { return document.getElementById(i > 1 ? 'pmFrom' + i : 'payMethod'); }
+function paymKeyFor_(i) { return i > 1 ? 'From' + i : 'main'; }
+function paymSync_(side, i) {
   if (side !== 'From') return;
-  var b = document.getElementById('netBoxFrom'), sel = document.getElementById('valFrom'), v = document.getElementById('recvNet');
-  if (!b || !sel || !v) return;
-  var on = sel.value === 'USDT' && !(typeof mcIsMulti === 'function' && mcIsMulti());
-  b.style.display = on ? '' : 'none';
-  if (!on) v.value = 'Bybit';
+  i = i || 1;
+  var sel = paymSelFor_(i);
+  var sfx = i === 1 ? '' : String(i);
+  var v = document.getElementById('valFrom' + sfx);
+  if (!sel || !v) return;
+  var f = document.getElementById('formFrom' + sfx);
+  var cur = v.value;
+  var form = cur === 'USDT' ? '' : ((cur === 'USD' || cur === 'EUR') ? 'нал' : (f ? f.value : ''));
+  var list = paymListFor_(cur, form);
+  var keep = paymTouched[paymKeyFor_(i)] && list.indexOf(sel.value) >= 0 ? sel.value : list[0];
+  sel.innerHTML = list.map(function (m) { return '<option value="' + m + '">' + m + '</option>'; }).join('');
+  sel.value = keep;
+}
+function paymSyncAll_() {
+  var nFrom = (typeof mcN === 'object' && mcN && mcN.From) ? mcN.From : 1;
+  for (var i = 1; i <= nFrom; i++) paymSync_('From', i);
 }
 
 function onCurrencyChange(side) {
@@ -5978,7 +6040,7 @@ function onCurrencyChange(side) {
     box.style.display = '';
   }
   formSel.setAttribute('data-cur', sel.value);
-  netSync_(side);
+  if (typeof paymSync_ === 'function') paymSync_(side, 1);
   if (typeof rbSync === 'function') rbSync();
   ouSync_(side, 1);
   mcExtraReset();
@@ -6107,6 +6169,7 @@ function mcRowHtml(side, i) {
       '<div id="formBox' + side + i + '"><label>Форма</label><select id="form' + side + i + '" onchange="mcFormChange()">' + mcOptsOf_('form' + side) + '</select></div>' +
       '<div id="usdAgeBox' + side + i + '" style="display:none;"><label>Новые / старые</label><select id="usdAge' + side + i + '" onchange="ouChange(\'' + side + '\',' + i + ')">' +
         '<option value="новые" selected>новые</option><option value="старые">старые</option></select></div>' +
+      (side === 'From' ? '<div id="pmBox' + side + i + '"><label>Способ оплаты</label><select id="pm' + side + i + '" onchange="paymTouch(\'From' + i + '\')"></select></div>' : '') +
     '</div>' +
     '<div id="usdAgeInfo' + side + i + '" class="ou-info" style="display:none;"></div>' +
     '<label id="labelSum' + side + i + '">Сумма ' + i + '</label>' +
@@ -6220,7 +6283,7 @@ function mcBanRun_() {
   }
 }
 
-function mcFormChange() { mcExtraReset(); mcBanSync(); onlineCashHint(); }
+function mcFormChange() { mcExtraReset(); mcBanSync(); if (typeof paymSyncAll_ === 'function') paymSyncAll_(); onlineCashHint(); }
 
 var COURIER_ONLINE_CLI = 'Онлайн обмен';
 var COURIER_ATM_CLI = 'Банкомат';
@@ -6443,6 +6506,7 @@ function mcCurrency(side, i) {
     box.style.display = '';
   }
   f.setAttribute('data-cur', sel.value);
+  if (typeof paymSync_ === 'function') paymSync_(side, i);
   ouSync_(side, i);
   mcExtraReset();
   mcBanSync();
@@ -6475,7 +6539,10 @@ function mcField(side, i) {
   var sum = parseNum(document.getElementById('sum' + side + sfx).value);
   var c = (side === 'To' && i > 1) ? document.getElementById('mcCalc' + i) : null;
   var form = val === 'USDT' ? '' : ((val === 'USD' || val === 'EUR') ? 'нал' : f.value);
-  return { val: val, form: form, sum: isNaN(sum) ? 0 : sum, calc: !!(c && c.checked) };
+  var pmSel = side === 'From' && typeof paymSelFor_ === 'function' ? paymSelFor_(i) : null;
+  var pmTch = pmSel && typeof paymTouched === 'object' ? paymTouched[paymKeyFor_(i)] === true : false;
+  return { val: val, form: form, sum: isNaN(sum) ? 0 : sum, calc: !!(c && c.checked),
+           pay: pmSel ? pmSel.value : '', touched: pmTch };
 }
 
 function mcBuild() {
@@ -6501,6 +6568,7 @@ function mcBuild() {
     for (i = 0; i < from.length; i++) {
       if (!(from[i].sum > 0)) return { error: 'Строка ' + (i + 1) + ': впишите сумму, которую отдаёт клиент' };
       pairs.push({ valFrom: from[i].val, formFrom: from[i].form, sumFrom: from[i].sum,
+                   payMethod: from[i].pay, payMethodTouched: from[i].touched,
                    valTo: to[0].val, formTo: to[0].form, sumTo: '' });
     }
   } else if (from.length === to.length) {
@@ -6510,6 +6578,7 @@ function mcBuild() {
       var rcI = bd ? edCalcRc_(i, from[i].sum, to[i].sum) : false;
       if (bd && !(to[i].sum > 0) && !rcI) return { error: 'Строка ' + (i + 1) + ': впишите фактическую сумму выдачи' };
       pairs.push({ valFrom: from[i].val, formFrom: from[i].form, sumFrom: from[i].sum,
+                   payMethod: from[i].pay, payMethodTouched: from[i].touched,
                    valTo: to[i].val, formTo: to[i].form, sumTo: bd ? (to[i].sum || '') : '', dayRecalc: rcI });
     }
   } else if (from.length === 1 && to.length > 1) {
@@ -6520,12 +6589,14 @@ function mcBuild() {
       if (bd) {
         if (!(to[i].sum > 0)) return { error: 'Выдача ' + (i + 1) + ': впишите фактическую сумму выдачи' };
         pairs.push({ valFrom: from[0].val, formFrom: from[0].form, sumFrom: '',
+                     payMethod: from[0].pay, payMethodTouched: from[0].touched,
                      valTo: to[i].val, formTo: to[i].form, sumTo: to[i].sum, calc: false });
         continue;
       }
       if (to[i].calc) marked++;
       else if (!(to[i].sum > 0)) return { error: 'Выдача ' + (i + 1) + ': впишите сумму или отметьте «Рассчитать сумму»' };
       pairs.push({ valFrom: from[0].val, formFrom: from[0].form, sumFrom: '',
+                   payMethod: from[0].pay, payMethodTouched: from[0].touched,
                    valTo: to[i].val, formTo: to[i].form, sumTo: to[i].calc ? '' : to[i].sum, calc: to[i].calc });
     }
     if (!bd && marked !== 1) return { error: 'Отметьте «Рассчитать сумму» ровно у одной выдачи — туда уйдёт остаток' };
@@ -11563,10 +11634,20 @@ function collectExchange() {
   }
   lastCalc.tgAccount = document.getElementById('tgAccount').value;
   lastCalc.source = document.getElementById('source').value;
-  lastCalc.recvNet = '';
-  if (!lastCalc.pairs && lastCalc.valFrom === 'USDT') {
-    var rnEl = document.getElementById('recvNet');
-    lastCalc.recvNet = rnEl ? rnEl.value : '';
+  if (!lastCalc.pairs) {
+    var pmEl = paymSelFor_(1);
+    lastCalc.payMethod = pmEl ? pmEl.value : '';
+    lastCalc.payMethodTouched = paymTouched['main'] === true;
+  } else {
+    for (var pmI = 0; pmI < lastCalc.pairs.length; pmI++) {
+      var pmRowSel = document.getElementById('pmFrom' + (pmI + 1));
+      var pmRowKey = pmRowSel ? 'From' + (pmI + 1) : 'main';
+      if (!pmRowSel) pmRowSel = paymSelFor_(1);
+      if (pmRowSel) {
+        lastCalc.pairs[pmI].payMethod = pmRowSel.value;
+        lastCalc.pairs[pmI].payMethodTouched = paymTouched[pmRowKey] === true;
+      }
+    }
   }
   lastCalc.comment = document.getElementById('comment').value;
   if (lastCalc.promo && !lastCalc.pairs) {
