@@ -655,32 +655,6 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       (on ? 'Деньги везёт курьер' : '\ud83c\udfe7 Выдача в банкомате, без доставки') + '</button>';
     out.appendChild(d);
   }
-  function vndInFix(p) {
-    if (!p || p.mode !== 'direct' || p.facts || p.editDay || p.pairs || p.valFrom !== 'VND' || p.formFrom !== 'нал') return 0;
-    if (p.valTo === 'USDT' || (p.valTo === 'RUB' && p.formTo === 'безнал')) return 0;
-    var v = Math.round(Number(p.sumFrom)), dn = Math.floor(v / 100000) * 100000, el = document.getElementById('sumFrom');
-    if (!(v > 0) || v === dn) return 0;
-    p.sumFrom = dn > 0 && v - dn <= 40000 ? dn : dn + 100000;
-    if (el) el.value = window.fmtMoney(p.sumFrom, 'VND');
-    return v;
-  }
-  function vndInNote(res, was) {
-    var out = document.getElementById('calcResult'), city = document.getElementById('opCity');
-    if (!out || !res || res.error) return;
-    if (res.r100 && res.r100.mustIn && !(city && city.value === 'Нячанг')) Array.prototype.forEach.call(out.querySelectorAll('div'), function (x) {
-      if (!x.children.length && /^Нячанг: наличные/.test(x.textContent)) x.textContent = x.textContent.replace('Нячанг: наличные', 'Наличные донги');
-    });
-    was = was || (res.roundIn && res.roundIn.from);
-    var mo = res.merge && res.merge.round100;
-    if (!was && !mo) return;
-    var d = document.createElement('div');
-    d.id = 'crmVndIn';
-    d.style.cssText = 'text-align:center;color:#b45f06;font-size:13px;margin-top:4px;';
-    d.textContent = was ? 'Округлено с ' + window.fmtMoney(was, 'VND') + ' ₫: наличные донги принимаем кратно 100 000 ₫'
-      : 'Выдача округлена до 100 000 ₫, по курсам насчитано ' + window.fmtMoney(mo.from, 'VND') + ' ₫';
-    var r = out.querySelector('.result');
-    if (r && r.nextSibling) out.insertBefore(d, r.nextSibling); else out.appendChild(d);
-  }
   function atmRecalc() {
     var b = document.getElementById('btnConfirm'), c = document.getElementById('comment');
     if (b) b.style.display = 'none';
@@ -716,9 +690,9 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   function dispatch(name, args, st) {
     var ok = st.ok, fail = st.fail, user = st.user;
     if ((name === 'calculateFromClient' || name === 'calcMultiFromClient') && ok) {
-      var okC = ok, asked = args[0], noDlv = atmOn(asked), vndWas = vndInFix(asked);
+      var okC = ok, asked = args[0], noDlv = atmOn(asked);
       if (noDlv) args = [Object.assign({}, asked, { noDelivery: true })];
-      ok = function (res, u) { okC(res, u); try { vndInNote(res, vndWas); } catch (e) {} try { atmNote(res, asked, noDlv); } catch (e) {} };
+      ok = function (res, u) { okC(res, u); try { atmNote(res, asked, noDlv); } catch (e) {} };
     }
     if (name === 'loginFromClient' && ok) {
       var okL = ok, failL = fail;
@@ -983,7 +957,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   function dlTopLine() { return Array.prototype.filter.call(arguments, function (x) { return x; }).map(opsEsc).join(' · '); }
   function dlClientLine(d) {
     return opsEsc(d.client || d.name || '') + (d.username ? ' <a href="https://t.me/' + opsEsc(d.username) + '" onclick="event.stopPropagation();return crmTgOpen(this.href)" style="color:#4a86e8;text-decoration:none;">@' + opsEsc(d.username) + '</a>' : '') +
-      (d.flagged ? ' <span title="LOLS">⚠️</span>' : '') + (d.verified ? ' <span title="верифицирован">✅</span>' : '') +
+      (d.flagged ? ' <span title="LOLS">⚠️</span>' : '') + (d.verified ? ' <span title="верифицирован">✅</span>' : '') + (d.blocked ? ' <span title="заблокирован">🚫</span>' : '') +
       (d.test ? ' <span style="font-size:11px;padding:1px 6px;border-radius:8px;background:#ede7f6;color:#4527a0;">🧪 тест</span>' : '');
   }
   var dlDealId = null;
@@ -1130,6 +1104,48 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     h += rvBlock(ex.review, 'd', ex.bonusPending);
     return h;
   }
+  function blkPlaque(b, id) {
+    return '<div style="border:2px solid #d32f2f;background:#ffebee;color:#b71c1c;border-radius:8px;padding:8px 10px;margin:8px 0;font-size:13px;">🚫 <b>Клиент заблокирован.</b> Бот молчит, сообщения не уходят.' +
+      '<div style="margin-top:4px;">Причина: ' + opsEsc(b.reason) + '</div><div style="opacity:.8;">' + opsEsc([b.by, b.at].filter(Boolean).join(' · ')) + '</div>' +
+      (crmAdmin() ? '<button type="button" style="width:auto;margin:8px 0 0;padding:6px 12px;background:#fff;color:#b71c1c;" onclick="crmBlock.off(\'' + opsEsc(id) + '\')">Разблокировать</button>'
+        : '<div style="margin-top:4px;">Разблокировать может только Никита.</div>') + '<div id="crmBlkMsg" style="margin-top:4px;"></div></div>';
+  }
+  function blkForm(id) {
+    return '<h3 style="margin:12px 0 4px;">Блокировка</h3><button type="button" id="crmBlkOpen" style="width:auto;margin:0;padding:6px 12px;background:#eee;color:#b71c1c;" onclick="crmBlock.form()">🚫 Заблокировать</button>' +
+      '<div id="crmBlkForm" style="display:none;"><input type="text" id="crmBlkWhy" maxlength="200" placeholder="Причина: мошенник, чужой чек" style="width:100%;box-sizing:border-box;margin:0;">' +
+      '<div class="help" style="margin-top:4px;">Бот перестанет отвечать, открытая сделка закроется, отправленная в канал заявка отменится. Клиент об этом не узнает.</div>' +
+      '<button type="button" id="crmBlkBtn" class="btn-calc" style="background:#c62828;color:#fff !important;" onclick="crmBlock.on(\'' + opsEsc(id) + '\')">Заблокировать клиента</button></div>' +
+      '<div id="crmBlkMsg" style="margin-top:4px;"></div>';
+  }
+  function blkNote(t, bad) { var m = opsEl('crmBlkMsg'); if (m) { m.style.color = bad ? '#c62828' : '#2e7d32'; m.textContent = t || ''; } }
+  function blkSend(body, done) {
+    var btn = opsEl('crmBlkBtn');
+    if (btn) btn.disabled = true;
+    blkNote(body.on ? 'Блокирую…' : 'Разблокирую…');
+    crmFetch('/crm/client/block', body, 'POST', function (r) {
+      if (btn) btn.disabled = false;
+      if (r && r.error) { blkNote(r.error, true); return; }
+      clFlash = { id: 'crmBlkMsg', t: done + (r && r.warn ? '. ' + r.warn : ''), bad: !!(r && r.warn) };
+      window.crmClients.open(body.clientId);
+    }, function (e) { if (btn) btn.disabled = false; blkNote('Не получилось: ' + String((e && e.message) || e), true); });
+  }
+  window.crmBlock = {
+    form: function () {
+      var f = opsEl('crmBlkForm'), b = opsEl('crmBlkOpen'), i = opsEl('crmBlkWhy');
+      if (f) f.style.display = 'block';
+      if (b) b.style.display = 'none';
+      if (i && i.focus) i.focus();
+    },
+    on: function (id) {
+      var i = opsEl('crmBlkWhy'), why = i ? String(i.value || '').trim() : '';
+      if (!why) { blkNote('Впишите причину', true); return; }
+      blkSend({ clientId: id, on: true, reason: why }, 'Клиент заблокирован');
+    },
+    off: function (id) {
+      if (!window.confirm('Разблокировать клиента? Бот снова начнёт ему отвечать.')) return;
+      blkSend({ clientId: id, on: false }, 'Клиент разблокирован');
+    }
+  };
   function dlRenderCard(res) {
     var box = opsEl('crmDlCard');
     if (!box || !res || res.error) { if (res && res.error) dlMsg(res.error, true); return; }
@@ -1173,6 +1189,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       '<div class="card dl-main"><div style="display:flex;justify-content:space-between;font-size:12px;color:#888;"><span>' + dlTopLine(dlSeesIds() && b.number, otherCity ? (ex.cityOther || 'другой город') : sv.city) + '</span><span>' + (res.closed ? 'завершена' : 'в работе') + '</span></div>' +
       '<div style="font-size:17px;margin-top:2px;">' + dlClientLine(b) + '</div>' +
       '<div style="font-size:12px;color:#777;">' + dlTopLine(dlSeesIds() && 'ID ' + (cl.tgId || ''), cl.phone, 'сделок: ' + (cl.dealsCount || 1), 'первый раз: ' + (cl.firstSeen || '')) + '</div>' +
+      (res.block ? '<div style="border:2px solid #d32f2f;background:#ffebee;color:#b71c1c;border-radius:8px;padding:8px 10px;margin:8px 0;font-size:13px;">🚫 <b>Клиент заблокирован.</b> Причина: ' + opsEsc(res.block.reason) + '</div>' : '') +
       lols + (cl.note ? '<div style="font-size:13px;background:#fffde7;border-radius:6px;padding:6px 8px;margin:6px 0;">📝 ' + opsEsc(cl.note) + '</div>' : '') +
       (svRows ? '<div id="crmDlSurvey" style="border:2px solid var(--lime,#8e7cf0);background:var(--soft,#f1edf5);border-radius:12px;padding:10px 12px 4px;margin:12px 0;"><h3 style="margin:0 0 6px;">Опрос клиента</h3>' + svRows + '</div>' : '') +
       dlOpBlock(ex, res) +
@@ -2365,11 +2382,13 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
         box.innerHTML = '<button type="button" style="width:auto;margin:0 0 8px;padding:6px 12px;background:#eee;color:#333;" onclick="crmClients.load()" class="cl-back">← Клиенты</button>' +
           '<div style="font-size:17px;">' + dlClientLine(c) + '</div>' +
           '<div style="font-size:12px;color:#777;">' + dlTopLine(dlSeesIds() && 'ID ' + (c.tgId || ''), c.phone, 'первый раз: ' + (c.firstSeen || '')) + '</div>' +
-          ((res.deals || []).length ? '<button type="button" class="btn-calc" style="margin-top:8px;" onclick="crmApp.openDeal(\'' + opsEsc(res.deals[0].id) + '\')">✉️ Написать клиенту</button>' : '') +
+          (res.block ? blkPlaque(res.block, c.id) : '') +
+          ((res.deals || []).length && !res.block ? '<button type="button" class="btn-calc" style="margin-top:8px;" onclick="crmApp.openDeal(\'' + opsEsc(res.deals[0].id) + '\')">✉️ Написать клиенту</button>' : '') +
           statRows + rvBlock(res.review, 'c') +
           '<h3 style="margin:12px 0 4px;">Проверка</h3>' + lolsLine +
           '<button type="button" class="btn-calc" id="crmClLolsBtn" onclick="crmClients.lols()">Перепроверить в LOLS</button>' +
           '<div id="crmClLolsMsg" style="margin-top:4px;"></div>' + verLine +
+          (res.block ? '' : blkForm(c.id)) +
           clTestBlock(c) +
           '<h3 style="margin:12px 0 4px;">Заметка</h3>' +
           '<textarea id="crmClNote" rows="2" placeholder="Заметка оператора…" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:8px;font:inherit;resize:vertical;">' + opsEsc(c.note || '') + '</textarea>' +
@@ -3723,19 +3742,20 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     return { el: el, inputId: id, needModal: 'wrModal', skip: tourWrSkip, onEnter: function () { var x = el(); if (x) x.id = id; }, text: text, cond: function () { var x = el(), v = W.parseNum(x ? x.value : ''); return v > 0 && ok(v); } };
   }
   function tourWrSkip() { return !tourModalOpen('wrModal') && !!W.wrState; }
-  function tourWrRate(v, want) { return Math.abs(v - want) < 0.005 || (v >= 40 && v <= 200 && !!(tourS && tourS.blurred)); }
+  function tourWrWant(i) { return Math.round(tourWrSum(i) / (i ? 87.9 : 88.5) * 10000) / 10000; }
+  function tourWrUsdt(v, i) { var r = tourWrSum(i) / v; return Math.abs(v - tourWrWant(i)) < 0.005 || (r >= 40 && r <= 200 && !!(tourS && tourS.blurred)); }
   function tourStepsPays() {
     return [
-      { manual: true, text: '<b>А если клиент платил частями?</b><br>Деньги пришли двумя-тремя переводами, и курс у каждого свой. Тогда «Приняли в крипте» не подходит: у каждого платежа должна быть своя сумма и свой курс. Попробуем на этом же обмене.' },
+      { manual: true, text: '<b>А если клиент платил частями?</b><br>Деньги пришли двумя-тремя переводами, и за каждый пришло своё количество USDT. Тогда «Приняли в крипте» не подходит: у каждого платежа должны быть свои рубли и свои USDT. Попробуем на этом же обмене.' },
       { el: tourId('rubAllCheck'), skip: function () { return tEl('rubAllCheck').checked === false; }, text: '<b>Сначала убери одну галочку.</b><br>Сними «Приняли в крипте»: вместе эти два варианта не работают.', cond: function () { return tEl('rubAllCheck').checked === false; } },
       { el: tourId('wrCheck'), opens: 'wrModal', text: '<b>Несколько платежей.</b><br>Отметь «Приняли рубли в несколько платежей». Откроется окно.', cond: function () { return tourModalOpen('wrModal') || !!W.wrState; } },
       tourWrStep(0, '.wr-sum', function () { return '<b>Платёж 1: сумма.</b><br>Сколько рублей пришло первым переводом. Впиши ' + W.fmtMoney(tourWrSum(0), 'RUB') + '.'; }, function (v) { return Math.abs(v - tourWrSum(0)) < 0.5; }),
-      tourWrStep(0, '.wr-rate', '<b>Платёж 1: курс.</b><br>Сколько рублей за 1 USDT. Партнёр прислал только USDT — раздели рубли на USDT. Впиши 88,5.', function (v) { return tourWrRate(v, 88.5); }),
+      tourWrStep(0, '.wr-usdt', function () { return '<b>Платёж 1: USDT.</b><br>Сколько USDT пришло за этот перевод. Курс считать не нужно. Впиши ' + W.fmtMoney(tourWrWant(0), 'USDT') + '.'; }, function (v) { return tourWrUsdt(v, 0); }),
       tourWrStep(1, '.wr-sum', function () { return '<b>Платёж 2: сумма.</b><br>Впиши остаток: ' + W.fmtMoney(tourWrSum(1), 'RUB') + '. Вместе платежи должны дать всю сумму клиента.'; }, function (v) { return Math.abs(v - tourWrSum(1)) < 0.5; }),
-      tourWrStep(1, '.wr-rate', '<b>Платёж 2: курс.</b><br>У второго перевода курс свой. Впиши 87,9.', function (v) { return tourWrRate(v, 87.9); }),
+      tourWrStep(1, '.wr-usdt', function () { return '<b>Платёж 2: USDT.</b><br>У второго перевода USDT свои. Впиши ' + W.fmtMoney(tourWrWant(1), 'USDT') + '.'; }, function (v) { return tourWrUsdt(v, 1); }),
       { el: tourId('wrAddBtn'), needModal: 'wrModal', skip: tourWrSkip, manual: true, text: '<b>Платежей больше двух?</b><br>Для каждого следующего жми «+ Добавить платёж». Лишний убирает крестик справа. Сейчас хватит двух.' },
       { el: function () { return document.querySelector('#wrModal .btn-calc'); }, needModal: 'wrModal', skip: tourWrSkip, text: '<b>Нажми «Проверить».</b><br>Калькулятор сверит платежи с суммой клиента. Не сошлось — покажет, на сколько.', cond: function () { return !!W.wrComputed; } },
-      { el: tourId('wrRes'), needModal: 'wrModal', skip: tourWrSkip, manual: true, text: '<b>Что запишется.</b><br>Каждый платёж — отдельная строка в реестре со своим курсом. USDT посчитаны сами. Средний курс считать не нужно.' },
+      { el: tourId('wrRes'), needModal: 'wrModal', skip: tourWrSkip, manual: true, text: '<b>Что запишется.</b><br>Каждый платёж — отдельная строка в реестре. Курс каждого посчитан сам из рублей и USDT.' },
       { el: tourId('wrApplyBtn'), needModal: 'wrModal', skip: tourWrSkip, text: '<b>Нажми «Применить к операции».</b><br>Без этого платежи не сохранятся.', cond: function () { return !tourModalOpen('wrModal') && !!W.wrState; } },
       { el: tourId('wrSummary'), manual: true, text: '<b>Готово.</b><br>Здесь видно, сколько платежей внесено. Ошибся — жми «Изменить».' }
     ];
@@ -4248,7 +4268,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   #wrModal .pm-card, #roModal .pm-card, #bdModal .pm-card, #bdRubModal .pm-card { background: white; border-radius: 12px; padding: 18px; width: 100%; max-width: 440px; max-height: 100%; overflow-y: auto; }
   .wr-row { border-top: 1px solid #eee; padding: 8px 0; position: relative; }
   .wr-row:first-child { border-top: none; }
-  .wr-row .wr-rate { width: 50%; margin-top: 6px; }
+  .wr-row .wr-usdt { width: 50%; margin-top: 6px; }
   .wr-del { position: absolute; right: 0; top: 10px; width: 34px; margin: 0; padding: 6px 0; font-size: 18px; background: #f4cccc; color: #990000; }
   .wr-add { background: #e8f0fe; color: #1a56c4; }
   .wr-res { background: #f3f8ee; border-radius: 8px; padding: 10px; margin-top: 10px; font-size: 14px; color: #274e13; line-height: 1.5; }
@@ -4464,6 +4484,10 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
         <option value="новые" selected>новые</option>
         <option value="старые">старые</option>
       </select>
+    </div>
+    <div id="netBoxTo" style="display:none;">
+      <label>Сеть</label>
+      <select id="giveNet" autocomplete="off"></select>
     </div>
   </div>
   <div id="usdAgeInfoTo" class="ou-info" style="display:none;"></div>
@@ -5212,7 +5236,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   <div class="pm-card">
     <h3>Несколько платежей</h3>
     <div class="pm-op" id="wrOp"></div>
-    <div class="help"><b>Зачем этот экран.</b> Клиент платил несколькими переводами, и каждый обменивался по своему курсу. Впишите для каждого платежа сумму в рублях и курс (рублей за 1 USDT). Каждый платёж попадёт в реестр отдельной строкой со своим доходом, общий средний курс не считается. Хвост здесь не вносится: если рубли пришли на личную карту или ушли с неё, отметьте галочку «Приняли / отдали с личной карты».</div>
+    <div class="help"><b>Зачем этот экран.</b> Клиент платил несколькими переводами. Впишите для каждого платежа сумму в рублях и сколько USDT за неё пришло. Курс посчитается сам. Каждый платёж попадёт в реестр отдельной строкой со своим доходом, общий средний курс не считается. Хвост здесь не вносится: если рубли пришли на личную карту или ушли с неё, отметьте галочку «Приняли / отдали с личной карты».</div>
     <div id="wrRows"></div>
     <button type="button" class="wr-add" id="wrAddBtn" onclick="wrAddRow()">+ Добавить платёж</button>
 
@@ -5618,6 +5642,8 @@ function resetAfterConfirm(keepDate) {
   var psel = document.getElementById('promoSel'); if (psel) psel.value = '';
   paymTouched = {};
   paymSync_('From', 1);
+  var netEl = netSelFor_(1); if (netEl) netEl.value = '';
+  netSync_(1);
   mcExtra = {}; mcLastB = null; mcRoundK = 0; mcR100Pin = null; mcR100Last = null; mcPmQueue = []; mcRoQueue = []; mcRoRow = 0;
   ouResetAll_();
   mcSync(); mcBanSync();
@@ -6001,9 +6027,41 @@ function paymListFor_(cur, form) {
 }
 function paymSelFor_(i) { return document.getElementById(i > 1 ? 'pmFrom' + i : 'payMethod'); }
 function paymKeyFor_(i) { return i > 1 ? 'From' + i : 'main'; }
+function netSelFor_(i) { return document.getElementById(i > 1 ? 'netTo' + i : 'giveNet'); }
+function netSync_(i) {
+  var sel = netSelFor_(i), box = document.getElementById('netBoxTo' + (i > 1 ? i : ''));
+  var v = document.getElementById('valTo' + (i > 1 ? i : ''));
+  if (!sel || !v) return;
+  var on = v.value === 'USDT', keep = on ? sel.value : '';
+  sel.innerHTML = ['', 'UID'].concat(PM_NETWORKS).map(function (m) { return '<option value="' + m + '">' + (m || 'Выберите') + '</option>'; }).join('');
+  sel.value = keep;
+  if (box) box.style.display = on ? '' : 'none';
+}
+function netCollect_(calc) {
+  var err = 'Выберите сеть, в которой отправляем USDT клиенту', soft = !!(typeof edCalc !== 'undefined' && edCalc && edCalc.netOld);
+  var val = function (i) { var s = netSelFor_(i); return s ? s.value : ''; };
+  if (!calc.pairs) {
+    calc.giveNetwork = calc.valTo === 'USDT' ? val(1) : '';
+    return calc.valTo === 'USDT' && !calc.giveNetwork && !soft ? err : '';
+  }
+  var one = '';
+  if (calc.merge) {
+    for (var k = 1; k <= mcN.To; k++) {
+      var x = val(k);
+      if (x && one && x !== one) return 'Сети выдачи разные, а USDT посчитаны одной суммой. Нажмите «Посчитать» ещё раз';
+      one = one || x;
+    }
+  }
+  for (var i = 0; i < calc.pairs.length; i++) {
+    var p = calc.pairs[i];
+    p.giveNetwork = p.valTo === 'USDT' ? (calc.merge ? one : val(i + 1)) : '';
+    if (p.valTo === 'USDT' && !p.giveNetwork && !soft) return (calc.merge ? '' : 'Строка ' + (i + 1) + ': ') + err;
+  }
+  return '';
+}
 function paymSync_(side, i) {
-  if (side !== 'From') return;
   i = i || 1;
+  if (side !== 'From') { netSync_(i); return; }
   var sel = paymSelFor_(i);
   var sfx = i === 1 ? '' : String(i);
   var v = document.getElementById('valFrom' + sfx);
@@ -6012,8 +6070,12 @@ function paymSync_(side, i) {
   var cur = v.value;
   var form = cur === 'USDT' ? '' : ((cur === 'USD' || cur === 'EUR') ? 'нал' : (f ? f.value : ''));
   var list = paymListFor_(cur, form);
+  var pmBox = document.getElementById('pmBoxFrom' + sfx);
+  if (pmBox) pmBox.style.display = list.length > 1 ? '' : 'none';
+  var was = typeof edCalc !== 'undefined' && edCalc && edCalc.pay ? edCalc.pay[i - 1] : null;
+  if (was && !was.pm && was.cur === cur && was.form === form) list = [''].concat(list);
   var keep = paymTouched[paymKeyFor_(i)] && list.indexOf(sel.value) >= 0 ? sel.value : list[0];
-  sel.innerHTML = list.map(function (m) { return '<option value="' + m + '">' + m + '</option>'; }).join('');
+  sel.innerHTML = list.map(function (m) { return '<option value="' + m + '">' + (m || '—') + '</option>'; }).join('');
   sel.value = keep;
 }
 function paymSyncAll_() {
@@ -6169,7 +6231,8 @@ function mcRowHtml(side, i) {
       '<div id="formBox' + side + i + '"><label>Форма</label><select id="form' + side + i + '" onchange="mcFormChange()">' + mcOptsOf_('form' + side) + '</select></div>' +
       '<div id="usdAgeBox' + side + i + '" style="display:none;"><label>Новые / старые</label><select id="usdAge' + side + i + '" onchange="ouChange(\'' + side + '\',' + i + ')">' +
         '<option value="новые" selected>новые</option><option value="старые">старые</option></select></div>' +
-      (side === 'From' ? '<div id="pmBox' + side + i + '"><label>Способ оплаты</label><select id="pm' + side + i + '" onchange="paymTouch(\'From' + i + '\')"></select></div>' : '') +
+      (side === 'From' ? '<div id="pmBox' + side + i + '"><label>Способ оплаты</label><select id="pm' + side + i + '" onchange="paymTouch(\'From' + i + '\')"></select></div>' :
+        '<div id="netBox' + side + i + '" style="display:none;"><label>Сеть</label><select id="netTo' + i + '"></select></div>') +
     '</div>' +
     '<div id="usdAgeInfo' + side + i + '" class="ou-info" style="display:none;"></div>' +
     '<label id="labelSum' + side + i + '">Сумма ' + i + '</label>' +
@@ -6542,7 +6605,8 @@ function mcField(side, i) {
   var pmSel = side === 'From' && typeof paymSelFor_ === 'function' ? paymSelFor_(i) : null;
   var pmTch = pmSel && typeof paymTouched === 'object' ? paymTouched[paymKeyFor_(i)] === true : false;
   return { val: val, form: form, sum: isNaN(sum) ? 0 : sum, calc: !!(c && c.checked),
-           pay: pmSel ? pmSel.value : '', touched: pmTch };
+           pay: pmSel ? pmSel.value : '', touched: pmTch,
+           net: side === 'To' && val === 'USDT' && netSelFor_(i) ? netSelFor_(i).value : '' };
 }
 
 function mcBuild() {
@@ -6553,7 +6617,7 @@ function mcBuild() {
   var pairs = [], split = false, merge = false, bd = bdActive() && !mcLiveOn;
   if (mcLiveOn) to.forEach(function (t, k) { t.calc = from.length === 1 && to.length > 1 && k === mcLiveCalc; });
   var totalTo = '', dayRecalc = false;
-  var sameOut = to.length > 1 && to.every(function (t) { return t.val === to[0].val && t.form === to[0].form; });
+  var sameOut = to.length > 1 && to.every(function (t) { return t.val === to[0].val && t.form === to[0].form && (!t.net || !to[0].net || t.net === to[0].net); });
   if (from.length > 1 && from.length === to.length && sameOut && !bd) to = [to[0]];
   if (from.length > 1 && to.length === 1) {
     merge = true;
@@ -6716,6 +6780,7 @@ function mcMergeHtml_(b, res) {
       (rw.type === 'Курс' && rw.rate ? ' · курс ' + fmtRate(Math.round(rw.rate * 100) / 100) : '') + '</div>';
   }
   if (m.delivery) html += '<div style="text-align:center;color:#b45f06;font-size:13px;">Вычтена доставка ' + fmtMoney(m.delivery.fee, 'VND') + ' \u20ab: по курсам насчитано ' + fmtMoney(m.delivery.gross, 'VND') + ' \u20ab</div>';
+  if (m.round100) html += '<div style="text-align:center;color:#b45f06;font-size:13px;">Выдача округлена до 100 000 \u20ab, по курсам насчитано ' + fmtMoney(m.round100.from, 'VND') + ' \u20ab</div>';
   var P = mcR100Pin;
   if (P && res.rows[m.roundRow] && res.rows[m.roundRow].pinned) {
     html += '<div style="text-align:center;color:#666;font-size:14px;margin-top:4px;">Без округления: ' + fmtMoney(P.origFrom, P.cur) + ' ' + P.cur + ', выдача ' + fmtMoney(P.origTotal, 'VND') + ' VND</div>';
@@ -7464,6 +7529,30 @@ function doCalc() {
   runCalc(payload);
 }
 
+function vndInFix_(p) {
+  if (!p || p.mode !== 'direct' || p.facts || p.editDay || p.pairs || p.valFrom !== 'VND' || p.formFrom !== 'нал') return 0;
+  if (p.valTo === 'USDT' || (p.valTo === 'RUB' && p.formTo === 'безнал')) return 0;
+  var v = Math.round(Number(p.sumFrom)), dn = Math.floor(v / 100000) * 100000, el = document.getElementById('sumFrom');
+  if (!(v > 0) || v === dn) return 0;
+  p.sumFrom = dn > 0 && v - dn <= 40000 ? dn : dn + 100000;
+  if (el) el.value = fmtMoney(p.sumFrom, 'VND');
+  return v;
+}
+
+function vndInNote_(res, was) {
+  var out = document.getElementById('calcResult');
+  was = was || (res && res.roundIn && res.roundIn.from);
+  if (!out || !res || res.error || !was) return;
+  var d = document.createElement('div');
+  d.id = 'crmVndIn';
+  d.style.cssText = 'text-align:center;color:#b45f06;font-size:13px;margin-top:4px;';
+  d.textContent = 'Округлено с ' + fmtMoney(was, 'VND') + ' \u20ab: наличные донги принимаем кратно 100 000 \u20ab';
+  var top = out.querySelector('.result');
+  if (top && top.nextSibling) out.insertBefore(d, top.nextSibling); else out.appendChild(d);
+}
+
+function r100MustHead_(city) { return city === 'Нячанг' ? 'Нячанг: наличные' : 'Наличные донги'; }
+
 function runCalc(payload) {
   var cityEl = document.getElementById('opCity');
   if (payload.city === undefined) payload.city = cityEl ? cityEl.value : '';
@@ -7474,6 +7563,7 @@ function runCalc(payload) {
     payload.editOwn = edCalc.own || {};
   }
   if (bdLiveOn && !edCalc && !payload.facts) { payload.editDay = opDateValue(); payload.editAmount = ''; payload.editOwn = {}; }
+  var vndWas = vndInFix_(payload);
   document.getElementById('calcResult').innerHTML = '';
   btnSet('btnCalc', 'Считаю...', 'busy', true);
 
@@ -7528,7 +7618,7 @@ function runCalc(payload) {
       }
       var r100Must = !!(res.r100 && (res.r100.must || res.r100.mustIn) && !edCalc && !res.facts);
       if (r100Must) {
-        dlvLine += adLine('Нячанг: наличные только кратно 100 000 \u20ab \u2014 выберите \u25bc или \u25b2, клиент ' + (res.r100.side === 'in' ? 'отдаст круглую сумму' : 'доплатит или заплатит меньше'));
+        dlvLine += adLine(r100MustHead_(payload.city) + ' только кратно 100 000 \u20ab \u2014 выберите \u25bc или \u25b2, клиент ' + (res.r100.side === 'in' ? 'отдаст круглую сумму' : 'доплатит или заплатит меньше'));
       }
       var pinOrig = payload.fixed && r100Pin && r100Pin.origTo && Math.round(Number(r100Pin.side === 'in' ? payload.sumFrom : payload.sumTo)) === (r100Pin.side === 'in' ? r100Pin.sumFrom : r100Pin.sumTo) ? r100Pin : null;
       if (pinOrig) {
@@ -7601,6 +7691,7 @@ function runCalc(payload) {
       document.getElementById('extraFields').style.display = 'block';
       document.getElementById('btnConfirm').style.display = r100Must ? 'none' : 'block';
       lastCalc.r100Must = r100Must;
+      vndInNote_(res, vndWas);
   if (typeof doAddBoxSync==='function') doAddBoxSync();
       if (res.rubOut && res.rubOut.priceRate) {
         document.getElementById('calcResult').innerHTML += '<div style="text-align:center;color:#888;">Рубли в цене клиента: ' + fmtRate(res.rubOut.priceRate) + ' ₽ за USDT (' + (res.rubOut.mode === 'card' ? 'своя карта, Рапира' : (res.rubOut.mode === 'parts' ? 'средний по траншам' : 'курс партнёра')) + ')</div>' +
@@ -8299,7 +8390,7 @@ function wrOpen() {
     var rows = document.querySelectorAll('#wrRows .wr-row');
     for (var j = 0; j < wrState.parts.length; j++) {
       rows[j].querySelector('.wr-sum').value = fmtMoney(wrState.parts[j].sum, 'RUB');
-      rows[j].querySelector('.wr-rate').value = wrState.parts[j].rate;
+      rows[j].querySelector('.wr-usdt').value = fmtMoney(wrPartUsdt_(wrState.parts[j]), 'USDT');
     }
   }
   document.getElementById('wrError').style.display = 'none';
@@ -8308,6 +8399,8 @@ function wrOpen() {
   wrComputed = null;
   document.getElementById('wrModal').style.display = 'flex';
 }
+
+function wrPartUsdt_(p) { return p.usdt > 0 ? p.usdt : Math.round(p.sum / p.rate * 10000) / 10000; }
 
 function wrAddRow() {
   var box = document.getElementById('wrRows');
@@ -8318,7 +8411,8 @@ function wrAddRow() {
   div.innerHTML =
     '<label>Платёж ' + (cnt + 1) + ': сумма, RUB</label>' +
     '<input type="text" class="wr-sum" inputmode="decimal" autocomplete="off" oninput="fmtInput(this, 0); wrDirty()">' +
-    '<input type="text" class="wr-rate" inputmode="decimal" autocomplete="off" placeholder="курс" oninput="fmtInput(this, 2); wrDirty()">' +
+    '<div style="font-size:13px;margin-top:8px;">Пришло, USDT</div>' +
+    '<input type="text" class="wr-usdt" inputmode="decimal" autocomplete="off" oninput="fmtInput(this, 4); wrDirty()">' +
     '<button type="button" class="wr-del" onclick="wrDelRow(this)">×</button>';
   box.appendChild(div);
   wrRenumber();
@@ -8350,14 +8444,16 @@ function wrCalc() {
   var fail = function (t) { err.innerText = t; err.style.display = 'block'; };
   var parts = [];
   for (var i = 0; i < rows.length; i++) {
-    var sRaw = rows[i].querySelector('.wr-sum').value, rRaw = rows[i].querySelector('.wr-rate').value;
-    if (sRaw === '' && rRaw === '') continue;
-    var sum = parseNum(sRaw), rate = parseNum(rRaw);
-    if (sRaw === '' || rRaw === '') return fail('Платёж ' + (i + 1) + ': заполните и сумму, и курс');
+    var sRaw = rows[i].querySelector('.wr-sum').value, uRaw = rows[i].querySelector('.wr-usdt').value;
+    if (sRaw === '' && uRaw === '') continue;
+    var sum = parseNum(sRaw), usdt = parseNum(uRaw);
+    if (sRaw === '' || uRaw === '') return fail('Платёж ' + (i + 1) + ': заполните и рубли, и USDT');
     if (isNaN(sum) || sum <= 0) return fail('Платёж ' + (i + 1) + ': сумма должна быть больше нуля');
-    if (isNaN(rate) || rate <= 0) return fail('Платёж ' + (i + 1) + ': курс должен быть больше нуля');
-    if (rate < 40 || rate > 200) return fail('Платёж ' + (i + 1) + ': курс ' + rate + ' не похож на правду. Проверьте');
-    parts.push({ sum: sum, rate: rate });
+    if (isNaN(usdt) || usdt <= 0) return fail('Платёж ' + (i + 1) + ': USDT должно быть больше нуля');
+    var old = wrState && wrState.parts[i];
+    var rate = old && old.rate > 0 && old.sum === sum && Math.abs(wrPartUsdt_(old) - usdt) < 1e-9 ? old.rate : sum / usdt;
+    if (rate < 40 || rate > 200) return fail('Платёж ' + (i + 1) + ': курс выходит ' + fmtMoney(rate, 'RATE') + ', не похож на правду. Проверьте рубли и USDT');
+    parts.push({ sum: sum, rate: rate, usdt: usdt });
   }
   if (parts.length < 2) return fail('Для раздельных строк нужно минимум два платежа. Если платёж один, закройте окно и используйте «Приняли в крипте»');
   var tail = 0;
@@ -8373,8 +8469,8 @@ function wrCalc() {
   parts.forEach(function (p, k) {
     var last = k === parts.length - 1;
     var rowSum = last ? p.sum + tail : p.sum;
-    html += '<br>Строка ' + (k + 1) + ': ' + fmtMoney(rowSum, 'RUB') + ' RUB по курсу ' + fmtMoney(p.rate, 'RATE') +
-      ' = ' + fmtMoney(p.sum / p.rate, 'USDT') + ' USDT' + (last && tail > 0 ? ' <span style="color:#666;">(' + fmtMoney(p.sum, 'RUB') + ' платёж + ' + fmtMoney(tail, 'RUB') + ' хвост)</span>' : '');
+    html += '<br>Строка ' + (k + 1) + ': ' + fmtMoney(rowSum, 'RUB') + ' RUB = ' + fmtMoney(p.usdt, 'USDT') +
+      ' USDT, курс ' + fmtMoney(p.rate, 'RATE') + (last && tail > 0 ? ' <span style="color:#666;">(' + fmtMoney(p.sum, 'RUB') + ' платёж + ' + fmtMoney(tail, 'RUB') + ' хвост)</span>' : '');
   });
   html += '<br><span style="color:#666;">Клиентская сумма в донгах разделится между строками пропорционально рублям</span>';
   var res = document.getElementById('wrRes');
@@ -9603,6 +9699,26 @@ function edCalcWire_() {
   });
 }
 
+function edCalcPay_(rows, pairs) {
+  edCalc.pay = pairs.map(function (p, k) {
+    var rs = pairs.length === 1 ? rows : [rows[k]], pm = String(rs[0].pay_method || '');
+    if (!rs.every(function (r) { return String(r.pay_method || '') === pm; })) pm = '';
+    return { cur: p.vf, form: p.vf === 'USDT' ? '' : (p.ff || ''), pm: pm };
+  });
+  edCalc.netOld = rows.some(function (r) { return r.give_cur === 'USDT' && !r.give_network; });
+  if (typeof paymSync_ !== 'function') return;
+  pairs.forEach(function (p, k) {
+    var ns = netSelFor_(k + 1), r = pairs.length === 1 ? rows[0] : rows[k];
+    if (ns && p.vt === 'USDT') ns.value = r.give_network || '';
+  });
+  edCalc.pay.forEach(function (o, k) {
+    if (o.pm) paymTouched[paymKeyFor_(k + 1)] = true;
+    paymSync_('From', k + 1);
+    var sel = paymSelFor_(k + 1);
+    if (sel && o.pm && paymListFor_(o.cur, o.form).indexOf(o.pm) >= 0) sel.value = o.pm;
+  });
+}
+
 function edCalcStart_(res) {
   var rows = res.rows || [], parts = res.rubParts || [];
   if (!rows.length) return;
@@ -9663,6 +9779,7 @@ function edCalcStart_(res) {
     });
     edCalc.orig.push({ sf: p.sf || 0, st: p.st || 0 });
   });
+  edCalcPay_(rows, pairs);
   var dsel = document.getElementById('edCalcDate');
   if (dsel) fillDaySelect(dsel, 90, res.key, '');
   mcSync(); mcBanSync(); bdSyncLabels();
@@ -9690,7 +9807,7 @@ function edCalcStart_(res) {
   if (wr) {
     var tail = 0;
     parts.forEach(function (x) { if (x.kind === 'хвост') tail += edNum_(x.sum_rub); });
-    edCalc.wr = { parts: pay.map(function (x) { return { sum: edNum_(x.sum_rub), rate: edNum_(x.rate) }; }), tail: tail };
+    edCalc.wr = { parts: pay.map(function (x) { return { sum: edNum_(x.sum_rub), rate: edNum_(x.rate), usdt: edNum_(x.usdt) }; }), tail: tail };
   }
   edCalcBd_();
   edCalcWire_();
@@ -9725,7 +9842,7 @@ function edCalcBd_() {
   var sum = parseNum(document.getElementById('sumFrom').value) || r.total;
   if (edCalc.wr) {
     var u = 0;
-    edCalc.wr.parts.forEach(function (x) { if (x.rate > 0) u += x.sum / x.rate; });
+    edCalc.wr.parts.forEach(function (x) { if (x.rate > 0) u += wrPartUsdt_(x); });
     bdRubState = { mode: 'crypto', cryptoSum: sum, usdt: Math.round(u * 10000) / 10000, cardAmount: 0 };
   } else if (r.crypto <= 0) bdRubState = { mode: 'card', cryptoSum: 0, usdt: 0, cardAmount: sum };
   else if (r.usdt !== '') {
@@ -11606,7 +11723,7 @@ function resetConfirmBtn() { setConfirmBtn(edCalc ? 'Сохранить прав
 function collectExchange() {
   if (!lastCalc) return false;
   if (lastCalc.r100Must) {
-    document.getElementById('finalResult').innerHTML = '<div class="error">Нячанг: наличные только кратно 100 000 \u20ab. Выберите \u25bc или \u25b2 под расчётом</div>';
+    document.getElementById('finalResult').innerHTML = '<div class="error">' + r100MustHead_(document.getElementById('opCity').value) + ' только кратно 100 000 \u20ab. Выберите \u25bc или \u25b2 под расчётом</div>';
     return false;
   }
 
@@ -11630,6 +11747,11 @@ function collectExchange() {
   if (onlineProblem) {
     document.getElementById('finalResult').innerHTML = '<div class="error">' + escHtml(onlineProblem) + '</div>';
     onlineCashHint();
+    return false;
+  }
+  var netErr = netCollect_(lastCalc);
+  if (netErr) {
+    document.getElementById('finalResult').innerHTML = '<div class="error">' + escHtml(netErr) + '</div>';
     return false;
   }
   lastCalc.tgAccount = document.getElementById('tgAccount').value;
