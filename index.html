@@ -236,7 +236,6 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     closeDayStatusFromClient: k('/close/day-status', [null, 'key']),
     closeInitAllFromClient: k('/close/init-all', [null, 'p']),
     closeCommitAllFromClient: k('/close/commit-all', [null, 'p']),
-    walletMarkFromClient: k('/close/wallet-mark', [null, 'p']),
     closeFinalizeFromClient: k('/close/finalize', [null, 'key', 'tailsForce']),
     closeNothingToCloseFromClient: k('/close/nothing', [null, 'key', 'city']),
     closeDayStateFromClient: k('/close/day-state', [null, 'key', 'city']),
@@ -3032,6 +3031,93 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       }, function (e) { debtMsg('Не записалось: ' + String((e && e.message) || e) + '. Нажмите ещё раз — дубля не будет', true); });
     }
   };
+  var treasSt = null, treasReq = '';
+  var TREAS_NETS = ['TRC20', 'ERC20', 'BEP20', 'Solana', 'Aptos'];
+  function treasMsg(t, bad) { var m = opsEl('treasMsg'); if (m) m.innerHTML = t ? '<div class="' + (bad ? 'error' : 'help') + '">' + opsEsc(t) + '</div>' : ''; }
+  function treasIn(v) { return String(Math.round((Number(v) || 0) * 10000) / 10000).replace('.', ','); }
+  function treasWallet(n) { return n === 'Aptos' ? 'Кошелёк Aptos' : 'MetaMask'; }
+  function treasCall(path, body, okText) {
+    if (window.crmTreas.busy) return;
+    window.crmTreas.busy = true;
+    treasMsg('Сохраняю\u2026');
+    crmFetch(path, body, 'POST', function (r) {
+      window.crmTreas.busy = false;
+      if (!r || r.error) { treasMsg((r && r.error) || 'Нет ответа', true); return; }
+      treasReq = '';
+      treasRender(r);
+      treasMsg(okText);
+    }, function (e) { window.crmTreas.busy = false; treasMsg('Не получилось: ' + String((e && e.message) || e) + '. Нажмите ещё раз — повтор не задвоит', true); });
+  }
+  function treasRender(r) {
+    var box = opsEl('treasBody');
+    treasSt = r;
+    if (!box) return;
+    if (!r.active) {
+      box.innerHTML = '<div class="help">Впишите, сколько USDT сейчас лежит на кошельках. С этого момента остаток считается сам: приходы от клиентов прибавляются, выдачи и возвраты Юле вычитаются.</div>' +
+        TREAS_NETS.map(function (n) { return '<label>' + n + ' · ' + treasWallet(n) + '</label><input type="text" id="treasStart_' + n + '" inputmode="decimal" autocomplete="off" placeholder="0">'; }).join('') +
+        '<button type="button" class="btn-calc" onclick="crmTreas.start()">Запустить учёт</button>';
+      return;
+    }
+    var total = r.nets.reduce(function (s, x) { return s + Math.max(0, Number(x.balance)); }, 0);
+    box.innerHTML = '<div style="font-size:22px;font-weight:bold;margin:4px 0;">Вернуть Юле: ' + treasIn(total) + ' USDT</div>' +
+      '<div class="help">Сегодня через кошельки прошло: ' + (Number(r.today) < 0 ? '\u2212' : '') + treasIn(Math.abs(r.today)) + ' USDT. На эту сумму Юля пополняет Bybit.</div>' +
+      r.nets.map(function (x) {
+        var b = Number(x.balance);
+        return '<div style="border-top:1px solid #8884;padding:8px 0;"><div class="checkbox-row" style="margin:0;">' +
+          '<input type="checkbox" id="treasOn_' + x.network + '"' + (b > 0 ? '' : ' disabled') + ' onchange="crmTreas.pick(\'' + x.network + '\')">' +
+          '<label for="treasOn_' + x.network + '" style="margin:0;flex:1;"><b>' + x.network + '</b> · ' + opsEsc(x.wallet) + '</label>' +
+          '<b id="treasBal_' + x.network + '"' + (b < 0 ? ' style="color:#a33;"' : '') + '>' + (b < 0 ? '\u2212' : '') + treasIn(Math.abs(b)) + '</b></div>' +
+          (b < 0 ? '<div class="error">Остаток ушёл в минус: проверьте операции этой сети или поправьте остаток ниже</div>' : '') +
+          '<div id="treasAmtBox_' + x.network + '" style="display:none;"><label>Отправлено Юле, USDT</label>' +
+          '<input type="text" id="treasAmt_' + x.network + '" inputmode="decimal" autocomplete="off" value="' + treasIn(b) + '"></div></div>';
+      }).join('') +
+      '<button type="button" class="btn-calc" id="treasGo" onclick="crmTreas.transfer()">Подтвердить: отправлено Юле</button>' +
+      '<details style="margin-top:14px;"><summary style="cursor:pointer;font-weight:700;">Поправить остаток</summary>' +
+      '<label>Сеть</label><select id="treasFixNet">' + TREAS_NETS.map(function (n) { return '<option value="' + n + '">' + n + ' · ' + treasWallet(n) + '</option>'; }).join('') + '</select>' +
+      '<label>Сколько USDT на кошельке сейчас</label><input type="text" id="treasFixSum" inputmode="decimal" autocomplete="off">' +
+      '<label>Почему остаток другой</label><input type="text" id="treasFixNote" maxlength="200">' +
+      '<button type="button" class="btn-calc" onclick="crmTreas.fix()">Записать остаток</button></details>' +
+      '<details style="margin-top:14px;" open><summary style="cursor:pointer;font-weight:700;">Движения' + (r.rows.length ? ' · ' + r.rows.length : '') + '</summary>' +
+      r.rows.map(function (x) {
+        var a = Number(x.amount), can = x.kind === 'возврат Юле' || x.kind === 'поправка';
+        return '<div style="display:flex;justify-content:space-between;gap:8px;border-top:1px solid #8884;padding:6px 0;font-size:14px;">' +
+          '<span><span style="opacity:.7;">' + debtWhen(x.at) + '</span> · ' + opsEsc(x.network) + '<br>' + opsEsc(x.kind) + (x.opNum ? ' ' + opsEsc(x.opNum) : '') +
+          (x.sent ? ' · возвращено Юле' : '') + (x.note ? ' — ' + opsEsc(x.note) : '') + (x.who ? ' · ' + opsEsc(x.who) : '') +
+          (can ? '<br><button type="button" style="width:auto;margin:4px 0 0;padding:4px 10px;background:#eee;color:#333;font-size:13px;" onclick="crmTreas.cancel(' + Number(x.ref) + ',this)">Отменить запись</button>' : '') + '</span>' +
+          '<span style="white-space:nowrap;text-align:right;"><b>' + (a > 0 ? '+' : (a < 0 ? '\u2212' : '')) + treasIn(Math.abs(a)) + '</b><br><span style="opacity:.7;">стало ' + (Number(x.after) < 0 ? '\u2212' : '') + treasIn(Math.abs(x.after)) + '</span></span></div>';
+      }).join('') + '</details>';
+  }
+  window.crmTreas = {
+    busy: false,
+    open: function () {
+      var p = opsEl('treasPanel');
+      if (!p) return;
+      if (!opsEl('treasBody')) p.innerHTML = '<div class="card"><h3>Казначей</h3><div id="treasMsg"></div><div id="treasBody"></div></div>';
+      treasMsg('Загружаю\u2026');
+      crmFetch('/treas/view', {}, 'POST', function (r) {
+        if (!r || r.error) { treasMsg((r && r.error) || 'Нет ответа', true); return; }
+        treasMsg('');
+        treasRender(r);
+      }, function (e) { treasMsg('Не загрузилось: ' + String((e && e.message) || e), true); });
+    },
+    start: function () {
+      var b = {};
+      TREAS_NETS.forEach(function (n) { b[n] = opsEl('treasStart_' + n).value; });
+      treasCall('/treas/start', { balances: b }, 'Учёт запущен');
+    },
+    pick: function (n) { opsEl('treasAmtBox_' + n).style.display = opsEl('treasOn_' + n).checked ? '' : 'none'; },
+    transfer: function () {
+      var items = TREAS_NETS.filter(function (n) { var c = opsEl('treasOn_' + n); return c && c.checked; }).map(function (n) { return { network: n, amount: opsEl('treasAmt_' + n).value }; });
+      if (!items.length) { treasMsg('Отметьте сети, из которых отправили USDT', true); return; }
+      if (!treasReq) treasReq = 'w' + Date.now() + Math.random().toString(36).slice(2, 8);
+      treasCall('/treas/transfer', { items: items, requestId: treasReq }, 'Записано: ' + items.map(function (x) { return x.network + ' ' + x.amount; }).join(', ') + ' USDT отправлено Юле');
+    },
+    fix: function () { treasCall('/treas/fix', { network: opsEl('treasFixNet').value, fact: opsEl('treasFixSum').value, note: opsEl('treasFixNote').value }, 'Остаток записан'); },
+    cancel: function (id, b) {
+      if (b && !b.getAttribute('data-sure')) { b.setAttribute('data-sure', '1'); b.textContent = 'Точно отменить? Нажмите ещё раз'; return; }
+      treasCall('/treas/cancel', { id: id }, 'Запись отменена, остаток пересчитан');
+    }
+  };
   var DEBT_PANEL = '<div class="card"><h3>Долг Юле</h3><div id="crmDebtMsg"></div><div id="crmDebtBody"></div></div>';
   var REP_PANEL = '<div class="card"><h3>Расчёты</h3>' +
     '<div class="help">Всё, что не вошло в короткий отчёт в группе: комиссия и удержание партнёра, переводы на РС и ЕТ по операциям, долги партнёра, Райф.</div>' +
@@ -4487,7 +4573,11 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     </div>
     <div id="netBoxTo" style="display:none;">
       <label>Сеть</label>
-      <select id="giveNet" autocomplete="off"></select>
+      <select id="giveNet" autocomplete="off" onchange="netFrom_(1)"></select>
+    </div>
+    <div id="srcBoxTo" style="display:none;">
+      <label>Откуда</label>
+      <select id="giveSrc" autocomplete="off"></select>
     </div>
   </div>
   <div id="usdAgeInfoTo" class="ou-info" style="display:none;"></div>
@@ -4840,11 +4930,6 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
           <div id="cl2PayList"></div>
           <div class="help">Комиссию партнёрам платим из кассы. Отправили — поставьте «Отправлено из кассы» и проверьте сумму: она вычтется из расчёта USDT и уйдёт в письмо Юле. Не отправили — не отмечайте: сумма перейдёт на следующий день.</div>
         </details>
-        <details id="cl2WalletBox" style="display:none;margin-top:12px;">
-          <summary style="cursor:pointer;font-weight:700;">Пришло на кошелёк<span id="cl2WalletCnt" style="color:#888;font-weight:normal;"></span></summary>
-          <div id="cl2WalletList"></div>
-          <div class="help">USDT, которые клиент перевёл не на Bybit. Отметки ставятся со слов казначея и сохраняются сразу, без закрытия кассы: «Пришло на кошелёк» — деньги дошли, «Отправлено Юле» — казначей передал их Юле для пополнения аккаунта финансирования. Неотправленное остаётся в списке и на следующие дни.</div>
-        </details>
       </div>
       <button type="button" class="btn-calc" id="btnCl2Init" onclick="cl2Init()">Проверить</button>
       <button type="button" class="pm-btn-cancel" id="btnCl2Save" onclick="cl2SaveBal()">Записать остатки, не закрывая кассу</button>
@@ -5111,6 +5196,8 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     <button type="button" class="btn-confirm" id="btnFeemWrite" style="display:none;" onclick="feeMonthApply()">Записать расход</button>
   </div>
 </div>
+
+<div id="treasPanel" style="display:none;"></div>
 
 <div id="cmovPanel" style="display:none;">
   <div class="card">
@@ -5889,6 +5976,8 @@ var NAV_GROUPS = [
     { id: 'raif', label: 'Хвосты', roles: ['owner'] },
     { id: 'tailsrun', label: 'Провести хвосты', roles: ['owner'] },
     { id: 'cmov', label: 'Движения по крипте', roles: ['owner'] } ] },
+  { id: 'treas', label: 'Казначей', items: [
+    { id: 'treas', label: 'Казначей', roles: ['owner'] } ] },
   { id: 'staff', label: 'Сотрудники', items: [
     { id: 'adj', label: 'Бонусы и штрафы', roles: ['owner'] },
     { id: 'rbonus', label: 'Отзывы за месяц', roles: ['owner'] },
@@ -5903,11 +5992,13 @@ var NAV_GROUPS = [
 
 function navRole() { return role === 'senior' ? 'senior' : (role === 'owner' ? 'owner' : 'op'); }
 
+function navTreas_() { return !!window.crmTreas && window.crmIsAdmin !== false; }
+
 function navGroupsFor() {
   var r = navRole();
   var out = [];
   NAV_GROUPS.forEach(function (grp) {
-    var items = grp.items.filter(function (s) { return s.roles.indexOf(r) !== -1; });
+    var items = grp.items.filter(function (s) { return s.roles.indexOf(r) !== -1 && (s.id !== 'treas' || navTreas_()); });
     if (items.length) out.push({ id: grp.id, label: grp.label, items: items });
   });
   return out;
@@ -5967,12 +6058,12 @@ function navSync(m) {
 function switchTab(m) {
   if (edCalc && m !== 'direct' && m !== 'reverse') edCalcExit_();
   var ids = { direct: 'modeDirect', reverse: 'modeReverse', rates: 'tabRates', withdraw: 'tabWithdraw', edit: 'tabEdit', cash: 'tabCash', raif: 'tabRaif', review: 'tabReview', zp: 'tabZp' };
-  var allowedOther = role === 'senior' ? ['edit', 'cash2', 'cash', 'rates', 'review', 'done'] : (role === 'owner' ? ['cash2', 'withdraw', 'edit', 'review', 'raif', 'tailsrun', 'adj', 'rbonus', 'feem', 'cmov', 'reopen', 'resolve', 'rates', 'zp', 'done'] : ['rates', 'cash2', 'done', 'review']);
+  var allowedOther = role === 'senior' ? ['edit', 'cash2', 'cash', 'rates', 'review', 'done'] : (role === 'owner' ? ['treas', 'cash2', 'withdraw', 'edit', 'review', 'raif', 'tailsrun', 'adj', 'rbonus', 'feem', 'cmov', 'reopen', 'resolve', 'rates', 'zp', 'done'] : ['rates', 'cash2', 'done', 'review']);
   if (m !== 'direct' && m !== 'reverse' && allowedOther.indexOf(m) === -1) m = 'direct';
   for (var k in ids) { var te = document.getElementById(ids[k]); if (te) te.classList.toggle('active', m === k); }
   navSync(m);
   document.getElementById('calcPanel').style.display = (m === 'direct' || m === 'reverse') ? 'block' : 'none';
-  ['rates', 'withdraw', 'edit', 'cash2', 'cash', 'raif', 'tailsrun', 'adj', 'rbonus', 'feem', 'cmov', 'reopen', 'resolve', 'review', 'zp', 'done'].forEach(function (p) {
+  ['rates', 'withdraw', 'edit', 'cash2', 'cash', 'raif', 'tailsrun', 'adj', 'rbonus', 'feem', 'cmov', 'reopen', 'resolve', 'review', 'zp', 'done', 'treas'].forEach(function (p) {
     var el = document.getElementById(p === 'withdraw' ? 'withdrawPanel' : p + 'Panel');
     if (el) el.style.display = m === p ? 'block' : 'none';
   });
@@ -5992,6 +6083,7 @@ function switchTab(m) {
   if (m === 'zp') { loadZp(); return; }
   if (m === 'resolve') { loadResolve(); return; }
   if (m === 'done') { doneInit(); return; }
+  if (m === 'treas') { if (navTreas_()) window.crmTreas.open(); return; }
 
   mode = m;
   rbSync();
@@ -6036,26 +6128,44 @@ function netSync_(i) {
   sel.innerHTML = ['', 'UID'].concat(PM_NETWORKS).map(function (m) { return '<option value="' + m + '">' + (m || 'Выберите') + '</option>'; }).join('');
   sel.value = keep;
   if (box) box.style.display = on ? '' : 'none';
+  netFrom_(i);
+}
+function srcSelFor_(i) { return document.getElementById(i > 1 ? 'srcTo' + i : 'giveSrc'); }
+function walletOfNet_(n) { return n === 'Aptos' ? 'Кошелёк Aptos' : 'MetaMask'; }
+function netFrom_(i) {
+  var sel = srcSelFor_(i), ns = netSelFor_(i), box = document.getElementById('srcBoxTo' + (i > 1 ? i : ''));
+  if (!sel || !ns) return;
+  var n = ns.value, keep = sel.value, list = !n ? [''] : (n === 'UID' ? ['Bybit'] : ['', 'Bybit', walletOfNet_(n)]);
+  sel.innerHTML = list.map(function (m) { return '<option value="' + m + '">' + (m || 'Выберите') + '</option>'; }).join('');
+  sel.value = list.indexOf(keep) >= 0 ? keep : list[0];
+  if (box) box.style.display = list.length > 1 ? '' : 'none';
 }
 function netCollect_(calc) {
-  var err = 'Выберите сеть, в которой отправляем USDT клиенту', soft = !!(typeof edCalc !== 'undefined' && edCalc && edCalc.netOld);
-  var val = function (i) { var s = netSelFor_(i); return s ? s.value : ''; };
+  var ed = typeof edCalc !== 'undefined' && edCalc ? edCalc : null;
+  var val = function (i) { var n = netSelFor_(i), s = srcSelFor_(i); return { net: n ? n.value : '', src: s ? s.value : '' }; };
+  var miss = function (x) {
+    if (!x.net && !(ed && ed.netOld)) return 'Выберите сеть, в которой отправляем USDT клиенту';
+    if (x.net && !x.src && !(ed && ed.srcOld)) return 'Выберите, откуда отправляем USDT: Bybit или ' + walletOfNet_(x.net);
+    return '';
+  };
   if (!calc.pairs) {
-    calc.giveNetwork = calc.valTo === 'USDT' ? val(1) : '';
-    return calc.valTo === 'USDT' && !calc.giveNetwork && !soft ? err : '';
+    var one0 = calc.valTo === 'USDT' ? val(1) : { net: '', src: '' };
+    calc.giveNetwork = one0.net; calc.giveFrom = one0.src;
+    return calc.valTo === 'USDT' ? miss(one0) : '';
   }
-  var one = '';
+  var one = { net: '', src: '' };
   if (calc.merge) {
     for (var k = 1; k <= mcN.To; k++) {
       var x = val(k);
-      if (x && one && x !== one) return 'Сети выдачи разные, а USDT посчитаны одной суммой. Нажмите «Посчитать» ещё раз';
-      one = one || x;
+      if ((x.net && one.net && x.net !== one.net) || (x.src && one.src && x.src !== one.src)) return 'Сеть или счёт выдачи разные, а USDT посчитаны одной суммой. Нажмите «Посчитать» ещё раз';
+      one = { net: one.net || x.net, src: one.src || x.src };
     }
   }
   for (var i = 0; i < calc.pairs.length; i++) {
-    var p = calc.pairs[i];
-    p.giveNetwork = p.valTo === 'USDT' ? (calc.merge ? one : val(i + 1)) : '';
-    if (p.valTo === 'USDT' && !p.giveNetwork && !soft) return (calc.merge ? '' : 'Строка ' + (i + 1) + ': ') + err;
+    var p = calc.pairs[i], v = p.valTo === 'USDT' ? (calc.merge ? one : val(i + 1)) : { net: '', src: '' };
+    p.giveNetwork = v.net; p.giveFrom = v.src;
+    var er = p.valTo === 'USDT' ? miss(v) : '';
+    if (er) return (calc.merge ? '' : 'Строка ' + (i + 1) + ': ') + er;
   }
   return '';
 }
@@ -6232,7 +6342,8 @@ function mcRowHtml(side, i) {
       '<div id="usdAgeBox' + side + i + '" style="display:none;"><label>Новые / старые</label><select id="usdAge' + side + i + '" onchange="ouChange(\'' + side + '\',' + i + ')">' +
         '<option value="новые" selected>новые</option><option value="старые">старые</option></select></div>' +
       (side === 'From' ? '<div id="pmBox' + side + i + '"><label>Способ оплаты</label><select id="pm' + side + i + '" onchange="paymTouch(\'From' + i + '\')"></select></div>' :
-        '<div id="netBox' + side + i + '" style="display:none;"><label>Сеть</label><select id="netTo' + i + '"></select></div>') +
+        '<div id="netBox' + side + i + '" style="display:none;"><label>Сеть</label><select id="netTo' + i + '" onchange="netFrom_(' + i + ')"></select></div>' +
+        '<div id="srcBox' + side + i + '" style="display:none;"><label>Откуда</label><select id="srcTo' + i + '"></select></div>') +
     '</div>' +
     '<div id="usdAgeInfo' + side + i + '" class="ou-info" style="display:none;"></div>' +
     '<label id="labelSum' + side + i + '">Сумма ' + i + '</label>' +
@@ -6606,7 +6717,8 @@ function mcField(side, i) {
   var pmTch = pmSel && typeof paymTouched === 'object' ? paymTouched[paymKeyFor_(i)] === true : false;
   return { val: val, form: form, sum: isNaN(sum) ? 0 : sum, calc: !!(c && c.checked),
            pay: pmSel ? pmSel.value : '', touched: pmTch,
-           net: side === 'To' && val === 'USDT' && netSelFor_(i) ? netSelFor_(i).value : '' };
+           net: side === 'To' && val === 'USDT' && netSelFor_(i) ? netSelFor_(i).value : '',
+           src: side === 'To' && val === 'USDT' && srcSelFor_(i) ? srcSelFor_(i).value : '' };
 }
 
 function mcBuild() {
@@ -6617,7 +6729,7 @@ function mcBuild() {
   var pairs = [], split = false, merge = false, bd = bdActive() && !mcLiveOn;
   if (mcLiveOn) to.forEach(function (t, k) { t.calc = from.length === 1 && to.length > 1 && k === mcLiveCalc; });
   var totalTo = '', dayRecalc = false;
-  var sameOut = to.length > 1 && to.every(function (t) { return t.val === to[0].val && t.form === to[0].form && (!t.net || !to[0].net || t.net === to[0].net); });
+  var sameOut = to.length > 1 && to.every(function (t) { return t.val === to[0].val && t.form === to[0].form && (!t.net || !to[0].net || t.net === to[0].net) && (!t.src || !to[0].src || t.src === to[0].src); });
   if (from.length > 1 && from.length === to.length && sameOut && !bd) to = [to[0]];
   if (from.length > 1 && to.length === 1) {
     merge = true;
@@ -9706,10 +9818,15 @@ function edCalcPay_(rows, pairs) {
     return { cur: p.vf, form: p.vf === 'USDT' ? '' : (p.ff || ''), pm: pm };
   });
   edCalc.netOld = rows.some(function (r) { return r.give_cur === 'USDT' && !r.give_network; });
+  edCalc.srcOld = rows.some(function (r) { return r.give_cur === 'USDT' && !r.give_from; });
   if (typeof paymSync_ !== 'function') return;
   pairs.forEach(function (p, k) {
     var ns = netSelFor_(k + 1), r = pairs.length === 1 ? rows[0] : rows[k];
-    if (ns && p.vt === 'USDT') ns.value = r.give_network || '';
+    if (!ns || p.vt !== 'USDT') return;
+    ns.value = r.give_network || '';
+    netFrom_(k + 1);
+    if (srcSelFor_(k + 1)) srcSelFor_(k + 1).value = r.give_from || '';
+    if (!srcSelFor_(k + 1).value) netFrom_(k + 1);
   });
   edCalc.pay.forEach(function (o, k) {
     if (o.pm) paymTouched[paymKeyFor_(k + 1)] = true;
@@ -11123,56 +11240,6 @@ function cl2SaveBal() {
 }
 
 
-var cl2WalletItems = null;
-function cl2WalletRender(info) {
-  var box = document.getElementById('cl2WalletBox'), list = document.getElementById('cl2WalletList'), cnt = document.getElementById('cl2WalletCnt');
-  if (!box || !list) return;
-  cl2WalletItems = (info && info.items) ? info.items : [];
-  var err = info && info.error ? '<div style="color:#b45f06;font-size:13px;">Список кошелька не прочитался: ' + escHtml(info.error) + '</div>' : '';
-  if (!cl2WalletItems.length) {
-    list.innerHTML = err;
-    if (cnt) cnt.textContent = '';
-    box.style.display = err ? 'block' : 'none';
-    return;
-  }
-  var open = 0;
-  cl2WalletItems.forEach(function (it) { if (!it.sent) open++; });
-  if (cnt) cnt.textContent = ' · ' + cl2WalletItems.length + (open ? ' · не отправлено Юле: ' + open : '');
-  list.innerHTML = err + cl2WalletItems.map(function (it, i) {
-    return '<div style="margin-top:8px;border-top:1px solid #eee;padding-top:6px;font-size:14px;">' +
-      '<b>' + escHtml(it.num) + '</b> от ' + escHtml(it.dayLabel) + ' — <b>' + usdt4(it.amount) + ' USDT</b> · ' + escHtml(it.network) + (it.city ? ' · ' + escHtml(it.city) : '') +
-      '<div class="checkbox-row" style="margin-top:4px;"><input type="checkbox" id="cl2WalRecv_' + i + '"' + (it.received ? ' checked' : '') +
-      ' onchange="cl2WalletMark(' + i + ', \'received\', this)"><label for="cl2WalRecv_' + i + '" style="margin:0;">Пришло на кошелёк</label></div>' +
-      '<div class="checkbox-row" style="margin-top:2px;"><input type="checkbox" id="cl2WalSent_' + i + '"' + (it.sent ? ' checked' : '') +
-      ' onchange="cl2WalletMark(' + i + ', \'sent\', this)"><label for="cl2WalSent_' + i + '" style="margin:0;">Отправлено Юле</label></div></div>';
-  }).join('');
-  box.style.display = 'block';
-}
-function cl2WalletMark(i, field, el) {
-  var it = (cl2WalletItems || [])[i];
-  if (!it) return;
-  var on = !!el.checked;
-  el.disabled = true;
-  gsRun()
-    .withSuccessHandler(function (res) {
-      el.disabled = false;
-      if (!res || res.error) {
-        el.checked = !on;
-        document.getElementById('cl2Msg').innerHTML = '<div class="error">' + escHtml((res && res.error) || 'Сервер не вернул ответ') + '</div>';
-        return;
-      }
-      it.received = !!res.received;
-      it.sent = !!res.sent;
-      cl2WalletRender({ items: cl2WalletItems });
-    })
-    .withFailureHandler(function (err) {
-      el.disabled = false;
-      el.checked = !on;
-      document.getElementById('cl2Msg').innerHTML = '<div class="error">Отметка не сохранилась: ' + escHtml(errText(err)) + '. Нажмите ещё раз</div>';
-    })
-    .walletMarkFromClient(cl2Pin(), { id: it.id, field: field, on: on });
-}
-
 function cl2Init() {
   var out = document.getElementById('cl2Result'), msg = document.getElementById('cl2Msg');
   msg.innerHTML = ''; out.innerHTML = '';
@@ -11188,7 +11255,6 @@ function cl2Init() {
         cl2State = res;
         if (res.selfDebts) cl2SelfRender({ items: res.selfDebts, error: res.selfDebtsError, closed: res.selfDebtsClosed });
         if (res.payouts) cl2PayRender({ items: res.payouts, error: res.payoutsError });
-        cl2WalletRender({ items: res.wallet, error: res.walletError });
         out.innerHTML = cl2Render(res);
         cl2Show(cl2Tab);
         if (res.ok) {
@@ -12389,6 +12455,7 @@ function cryptoMovesRow(r) {
     fact = '<br><span style="color:#666;font-size:13px;">оператор вписал ' + usdt4(r.fact) + ' USDT' +
       (Math.abs(d) < 0.001 ? ', сходится' : ', расхождение ' + usdt4(d)) + '</span>';
   }
+  if (r.wallet) note += '<br><span style="color:#666;font-size:13px;">через кошельки, мимо Bybit: ' + (r.wallet > 0 ? '+' : '\u2212') + usdt4(Math.abs(r.wallet)) + ' USDT, уже в расчёте</span>';
   var ops = (r.ops ? '<span style="color:#666;font-size:13px;"> · операций: ' + r.ops + '</span>' : '');
   return '<div style="padding:6px 0;border-bottom:1px solid #eee;">' + head + ' — ' + sum + ops + note + fact + '</div>';
 }
