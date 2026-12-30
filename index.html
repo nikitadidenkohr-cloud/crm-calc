@@ -285,6 +285,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     clientRatesViewFromClient: function () { return ['/rates/client/view', undefined, 'GET']; }
   };
   function rawFetch(path, body, method) {
+    if (tourCl && !/^\/(training\/(state|done)|promos\/active|refs\/|auth\/login)/.test(path)) return tourClFetch(path, body);
     var url = String(window.CRM_CONFIG.url || '').replace(/\/+$/, '') + path;
     var opts = { method: method || 'POST', headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': initData() } };
     if (opts.method === 'POST') opts.body = JSON.stringify(body === undefined ? {} : body);
@@ -350,14 +351,17 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     var pre = PRE[path];
     var bodyEmpty = body === undefined || (body && typeof body === 'object' && !Object.keys(body).length);
     if (pre && bodyEmpty && (method || 'POST') === 'POST') delete PRE[path]; else pre = null;
+    var ep = tourClEp, late = function () { return ep !== tourClEp && /^\/(close\/(?!resolve-pin)|balances\/)/.test(path); };
     (pre || rawFetch(path, body, method)).then(function (res) {
       return res.text().then(function (t) {
+        if (late()) return;
         var data = null;
         if (t) { try { data = JSON.parse(t); } catch (e) { data = null; } }
         if (!res.ok) throw new Error((data && data.error) ? data.error : 'HTTP ' + res.status);
         if (ok) ok(data, user);
       });
     }).catch(function (e) {
+      if (late()) return;
       var msg = String((e && e.message) || e);
       if (/Failed to fetch|NetworkError|Load failed|HTTP 0/i.test(msg)) msg = 'NetworkError: ' + msg;
       if (fail) fail(new Error(msg), user);
@@ -461,7 +465,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     }
   }
   window.crmInlineOffer = crmInlineOffer;
-  var inlOf = { num: '', nets: [], form: null, timer: null };
+  var inlOf = { num: '', nets: [], payout: '', form: null, timer: null };
   function crmSwitchInline(q) {
     if (!tg || typeof tg.switchInlineQuery !== 'function' || (tg.isVersionAtLeast && !tg.isVersionAtLeast('6.7'))) return false;
     if (window.CRM_INLINE) tg.switchInlineQuery(q);
@@ -496,10 +500,20 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     var i = String(v || '').indexOf(':');
     return i < 0 ? { kind: String(v || '') } : { kind: 'net', network: v.slice(i + 1) };
   }
-  function crmReqOpts(nets, sel) {
+  function crmReqFits(key, side) {
+    if (side === 'USDT|') return key.indexOf('net:') === 0;
+    if (side === 'RUB|безнал') return key === 'qr' || key === 'card';
+    return key === (side === 'VND|безнал' ? 'vnd' : 'cash');
+  }
+  function crmReqOpts(nets, sel, side) {
     var esc = function (s) { return String(s === undefined || s === null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
     var o = function (v, t) { return '<option value="' + esc(v) + '"' + (v === sel ? ' selected' : '') + '>' + esc(t) + '</option>'; };
     var coin = (nets || []).filter(function (n) { return n && n !== 'UID'; }).concat(['UID']).map(function (n) { return o('net:' + n, n); }).join('');
+    if (side && (!sel || crmReqFits(sel, side))) {
+      if (side === 'USDT|') return o('', '\u2014 выберите сеть') + coin;
+      if (side === 'RUB|безнал') return o('qr', 'QR') + o('card', 'СБП / номер карты');
+      return side === 'VND|безнал' ? o('vnd', 'Вьетнамский счёт') : o('cash', 'Наличные');
+    }
     return o('', '\u2014 выберите') + '<optgroup label="Наличные">' + o('cash', 'Наличные') + '</optgroup>' +
       '<optgroup label="Рубли">' + o('qr', 'QR') + o('card', 'СБП / номер карты') + '</optgroup>' +
       '<optgroup label="USDT">' + coin + '</optgroup><optgroup label="Донги">' + o('vnd', 'Вьетнамский счёт') + '</optgroup>';
@@ -517,7 +531,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   }
   function inlOfBody() {
     var cityEl = document.getElementById('opCity');
-    return { num: inlOf.num, kind: inlOfVal('crmIoKind') === 'courier' ? 'courier' : 'online', city: cityEl ? String(cityEl.value || '') : '', fields: inlOfFields() };
+    return { num: inlOf.num, payout: inlOf.payout, kind: inlOfVal('crmIoKind') === 'courier' ? 'courier' : 'online', city: cityEl ? String(cityEl.value || '') : '', fields: inlOfFields() };
   }
   function inlOfNote(t, bad) {
     var m = document.getElementById('crmIoMsg');
@@ -553,6 +567,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     inlOf.num = '';
     var L = window.lastCalc;
     var f = inlOfFromCalc(L);
+    inlOf.payout = L && (L.pairs && L.pairs.length ? L.pairs : [L]).every(function (x) { return x.valTo === 'USDT' || x.formTo === 'безнал'; }) ? 'transfer' : '';
     var kind = typeof window.isOnlineCourierCli === 'function' && !window.isOnlineCourierCli() ? 'courier' : 'online';
     form.innerHTML = '<div class="help">Готовлю заявку…</div>';
     crmFetch('/crm/offer/draft/ctx', {}, 'POST', function (c) {
@@ -692,6 +707,13 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       var okC = ok, asked = args[0], noDlv = atmOn(asked);
       if (noDlv) args = [Object.assign({}, asked, { noDelivery: true })];
       ok = function (res, u) { okC(res, u); try { atmNote(res, asked, noDlv); } catch (e) {} };
+    }
+    if (/^(balancesSaveAll|closeCommitAll)FromClient$/.test(name) && ok) {
+      var okB = ok, typed = tourClTyped;
+      ok = function (res, u) {
+        if (res && !res.error && !res.needCryptoConfirm && !res.needForceConfirm) tourClSaved = typed;
+        okB(res, u);
+      };
     }
     if (name === 'loginFromClient' && ok) {
       var okL = ok, failL = fail;
@@ -1311,6 +1333,18 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     t.value = r.must ? '' : r.get;
     window.crmDeals.offerInput();
   }
+  function dlReqHtml(key) {
+    var side = ofc.deal === dlDealId && ofc.calc ? ofc.calc.from : '';
+    var one = side && side !== 'USDT|' && side !== 'RUB|безнал' && (!key || crmReqFits(key, side));
+    return '<div' + (one ? ' style="display:none;"' : '') + '><label style="margin-top:6px;">Способ оплаты</label><select id="crmOfReq" onchange="crmDeals.offerInput()">' + crmReqOpts(dlOfferState.networks, key, side) + '</select></div>';
+  }
+  function ocReq(req) {
+    var b = opsEl('crmOfReqBox'), was = crmReqKey(dlOfferFields().req), key = was;
+    if (!b || !dlOfferState) return;
+    if (req && ofc.calc.from && !crmReqFits(was, ofc.calc.from)) key = crmReqKey(req);
+    b.innerHTML = dlReqHtml(key);
+    if (key !== was) window.crmDeals.offerInput();
+  }
   function ocRun(first, fill) {
     var deal = dlDealId, seq = ++ofc.seq;
     ofc.busy = true;
@@ -1327,6 +1361,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
         ocDraw();
         if (opsEl('crmOcSum')) opsEl('crmOcSum').focus();
       } else ocResDraw();
+      ocReq(fill && r.req);
       if (fill) ocFill();
     }, function (e) {
       if (seq !== ofc.seq || dlDealId !== deal) return;
@@ -1362,21 +1397,22 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       W.onCurrencyChange(x[0]);
       if (f && p[1]) f.value = p[1];
     });
+    if (c.from === 'USD|нал' && st.usd_notes === 'old' && el('usdAgeFrom')) { el('usdAgeFrom').value = 'старые'; W.ouInfo_('From'); }
     if (typeof W.mcFormChange === 'function') W.mcFormChange();
     var ps = el('promoSel');
     if (c.promoId && ps) { ps.value = String(c.promoId); W.rateBonus = ps.value ? Number(ps.value) : 0; }
     var sum = el(c.mode === 'reverse' ? 'sumTo' : 'sumFrom'), cur = String((c.mode === 'reverse' ? c.to : c.from) || '').split('|')[0];
     if (sum && c.sum) sum.value = W.fmtMoney(Number(String(c.sum).replace(/\s/g, '').replace(',', '.')), cur || 'VND');
-    var cour = el('courier'), want = st.payout === 'atm' ? 'Банкомат' : (st.payout === 'courier' ? '' : 'Онлайн обмен');
-    if (cour && want && Array.prototype.some.call(cour.options || [], function (o) { return o.value === want; })) {
+    var cour = el('courier'), want = st.kind === 'online' ? (st.payout === 'atm' ? 'Банкомат' : 'Онлайн обмен') : '';
+    if (cour && (want || W.isOnlineCourierCli()) && Array.prototype.some.call(cour.options || [], function (o) { return o.value === want; })) {
       cour.value = want;
       if (typeof W.selfSync === 'function') W.selfSync(null);
       if (typeof W.opNumSync === 'function') W.opNumSync();
       if (typeof W.onlineCashHint === 'function') W.onlineCashHint();
     }
     var num = el('opNumManual'), acc = el('tgAccount');
-    if (num && st.offer_num && !st.test) num.value = st.offer_num;
-    if (acc && st.username) acc.value = '@' + st.username;
+    if (num && st.offer_num && !st.offer_done && !st.test) num.value = st.offer_num;
+    if (acc) acc.value = st.username ? '@' + st.username : (st.tg_id || '');
     if (c.from && c.to && c.sum) W.doCalc();
     else W.usdOutGo_();
   }
@@ -1436,7 +1472,8 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     var chTitle = '';
     (st.chats || []).forEach(function (c) { if (String(c.chat_id) === String(st.chat_id)) chTitle = c.title; });
     var h = '<div style="font-size:13px;"><span style="color:#777;">Номер:</span> <b>' + opsEsc(st.offer_num || 'выдаётся при отправке') + '</b>' +
-      (st.offer_version ? ' · версия ' + opsEsc(st.offer_version) : '') + ' · ' + opsEsc(DL_OFFER_STATE[st.offer_state || ''] || st.offer_state) + '</div>' +
+      (st.offer_version ? ' · версия ' + opsEsc(st.offer_version) : '') + ' · ' + opsEsc(DL_OFFER_STATE[st.offer_state || ''] || st.offer_state) +
+      (st.offer_done ? ' · обмен проведён, новая заявка получит следующий номер' : '') + '</div>' +
       '<div style="font-size:13px;"><span style="color:#777;">Канал:</span> ' +
       (st.chat_id ? opsEsc(chTitle || st.chat_id) + (st.autopost ? ' · уходит сама при отправке клиенту' : ' · отправляется кнопкой') : '<span style="color:#c62828;">не настроен (Кабинет → Заявки и реквизиты)</span>') +
       (st.offer_post_msg ? ' · <span style="color:#2e7d32;">пост в канале есть</span>' : '') + '</div>';
@@ -1454,12 +1491,12 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       dlOfferInput('crmOfGet', 'Клиент получает', f.get, 'сумма из калькулятора, например 478,3027 USDT') +
       (st.kind === 'courier' ? dlOfferInput('crmOfAddr', 'Адрес', f.address, 'ссылка на карту или адрес', true) : '') +
       dlOfferInput('crmOfTime', 'Время (необязательно)', f.time, 'например 16.00') +
-      '<label style="margin-top:6px;">Чем платит клиент</label><select id="crmOfReq" onchange="crmDeals.offerInput()">' + crmReqOpts(st.networks, crmReqKey(rq)) + '</select>' +
+      '<div id="crmOfReqBox">' + dlReqHtml(crmReqKey(rq)) + '</div>' +
       '<div style="font-size:12px;color:#777;margin-top:8px;">Клиент увидит:</div>' +
       '<pre id="crmOfPrev" style="white-space:pre-wrap;word-break:break-word;background:#f5f5f5;border-radius:8px;padding:8px;font:inherit;font-size:13px;margin:2px 0 0;">' + opsEsc(st.preview || '') + '</pre>' +
       '<div id="crmOfMiss" style="font-size:12px;color:#c62828;">' + opsEsc(gate) + '</div>' +
       '<button type="button" class="btn-calc" id="crmDlOfferSend" onclick="crmDeals.offerSend()"' + (st.hold || gate ? ' disabled' : '') + '>' +
-      (st.offer_state ? 'Отправить новую версию клиенту' : 'Отправить клиенту на подтверждение') + '</button>' +
+      (st.offer_state && !st.offer_done ? 'Отправить новую версию клиенту' : 'Отправить клиенту на подтверждение') + '</button>' +
       (st.offer_num && st.chat_id ? '<button type="button" class="btn-calc" id="crmDlOfferPost" onclick="crmDeals.offerPost(false)" style="background:#1565c0;">' +
         (st.offer_post_msg ? 'В канал ещё раз' : 'В канал ' + opsEsc(st.offer_num)) + '</button>' : '') +
       (st.offer_state === 'sent' ? '<button type="button" class="btn-calc" onclick="crmDeals.offerAgree()" style="background:#2e7d32;">Клиент согласен (отметить вручную)</button>' : '') +
@@ -1590,7 +1627,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     offerSend: function () {
       var btn = opsEl('crmDlOfferSend');
       if (!dlDealId || !dlOfferState) return;
-      if (dlOfferState.offer_state && !window.confirm('Заявка ' + (dlOfferState.offer_num || '') + ' уже у клиента. Отправить новую версию? Старая у клиента удалится, клиенту нужно будет подтвердить заново.')) return;
+      if (dlOfferState.offer_state && !dlOfferState.offer_done && !window.confirm('Заявка ' + (dlOfferState.offer_num || '') + ' уже у клиента. Отправить новую версию? Старая у клиента удалится, клиенту нужно будет подтвердить заново.')) return;
       if (btn) btn.disabled = true;
       dlOfferNote('Отправляю клиенту…');
       crmFetch('/crm/offer/send', { id: dlDealId, fields: dlOfferFields() }, 'POST', function (res) {
@@ -2209,6 +2246,11 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     ['amount_one', 'Просьба написать одну сумму', 'если написали «20-30 тысяч», две суммы или сумму словами'],
     ['q_payout', 'Вопрос: как получить деньги', 'перевод / банкомат / курьер'],
     ['q_address', 'Вопрос: адрес доставки', 'если выбран курьер'],
+    ['q_address_cash', 'Вопрос: куда подъехать за наличными', 'если клиент отдаёт наличные, а получает не курьером'],
+    ['q_second_give', 'Вопрос: чем будет платить', 'если назвал сумму, которую хочет получить; кнопки валют'],
+    ['q_second_get', 'Вопрос: что получить за донги', 'если отдаёт донги; кнопки валют'],
+    ['q_pay_form', 'Вопрос: наличными или переводом', 'если отдаёт рубли или донги'],
+    ['q_usd_notes', 'Вопрос: доллары новые или старые', 'если отдаёт доллары'],
     ['q_to_manager', 'Вопрос вместо адреса', 'менеджеру уходит уведомление; ответ клиенту — один раз'],
     ['q_manager', 'Вопрос вместо ответа', 'клиент спросил о курсе или о другом посреди опроса; менеджеру уходит уведомление'],
     ['thanks', 'Опрос завершён', ''],
@@ -2218,7 +2260,12 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     ['currency_other', 'Выбрал «моей валюты нет в списке»', 'бот ждёт название валюты и записывает его в сделку'],
     ['giveup', 'Опрос прекращён — ответ не разобрали', ''],
     ['q_network', 'Вопрос: сеть USDT', 'если клиент отдаёт USDT; кнопки сетей — из «Заявки и реквизиты»'],
-    ['offer', 'Шаблон заявки', 'поля: {отдаёте} {получаете} {адрес} {время} {реквизиты}; строка с пустым адресом, временем или реквизитами не выводится'],
+    ['offer_cash_out', 'Шаблон заявки: курьер, клиент получает наличные', 'поля: {отдаёте} {получаете} {адрес} {время} {реквизиты}; строка с пустым адресом, временем или реквизитами не выводится'],
+    ['offer_cash_in', 'Шаблон заявки: курьер, клиент отдаёт наличные, получает перевод', 'поля те же'],
+    ['offer_no_courier', 'Шаблон заявки: без курьера', 'поля те же, кроме адреса'],
+    ['offer_nt', 'Шаблон заявки: Нячанг, курьер, клиент получает наличные', 'поля те же'],
+    ['offer_nt_cash_in', 'Шаблон заявки: Нячанг, курьер, клиент отдаёт наличные, получает перевод', 'поля те же'],
+    ['offer', 'Шаблон заявки: запасной', 'прежний общий текст; уходит, только если нужного шаблона выше нет'],
     ['verify_intro', 'Выборочная проверка', 'уходит после опроса клиенту из LOLS или отмеченному подозрительным'],
     ['review_bonus', 'Бонус +1 / +2 к курсу', 'уходит по кнопке «+1» или «+2» и закрепляется в чате; {бонус} — его размер'],
     ['friend_bonus', 'Бонус «Привёл друга»', 'уходит по кнопке «Привёл друга» и закрепляется в чате; {бонус} — сумма из акции'],
@@ -3061,6 +3108,8 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     var box = opsEl('treasBody');
     treasSt = r;
     if (!box) return;
+    var adm = crmAdmin();
+    if (!r.active && !adm) { box.innerHTML = '<div class="help">Учёт кошельков ещё не запущен</div>'; return; }
     if (!r.active) {
       box.innerHTML = '<div class="help">Впишите, сколько USDT сейчас лежит на кошельках. С этого момента остаток считается сам: приходы от клиентов прибавляются, выдачи и возвраты Юле вычитаются.</div>' +
         TREAS_NETS.map(function (n) { return '<label>' + n + ' · ' + treasWallet(n) + '</label><input type="text" id="treasStart_' + n + '" inputmode="decimal" autocomplete="off" placeholder="0">'; }).join('') +
@@ -3068,30 +3117,31 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       return;
     }
     var total = r.nets.reduce(function (s, x) { return s + Math.max(0, Number(x.balance)); }, 0);
-    box.innerHTML = '<div style="font-size:22px;font-weight:bold;margin:4px 0;">Вернуть Юле: ' + treasIn(total) + ' USDT</div>' +
-      '<div class="help">Сегодня через кошельки прошло: ' + (Number(r.today) < 0 ? '\u2212' : '') + treasIn(Math.abs(r.today)) + ' USDT. На эту сумму Юля пополняет Bybit.</div>' +
+    box.innerHTML = '<div style="font-size:22px;font-weight:bold;margin:4px 0;">' + (adm ? 'Вернуть Юле: ' : 'Компания переведёт вам: ') + treasIn(total) + ' USDT</div>' +
+      (adm ? '' : '<div class="help">Здесь только USDT на кошельках от клиентов. Доход сюда не входит.</div>') +
+      '<div class="help">Сегодня через кошельки прошло: ' + (Number(r.today) < 0 ? '\u2212' : '') + treasIn(Math.abs(r.today)) + ' USDT. На эту сумму ' + (adm ? 'Юля пополняет' : 'вы пополняете') + ' Bybit.</div>' +
       r.nets.map(function (x) {
         var b = Number(x.balance);
         return '<div style="border-top:1px solid #8884;padding:8px 0;"><div class="checkbox-row" style="margin:0;">' +
           '<input type="checkbox" id="treasOn_' + x.network + '"' + (b > 0 ? '' : ' disabled') + ' onchange="crmTreas.pick(\'' + x.network + '\')">' +
           '<label for="treasOn_' + x.network + '" style="margin:0;flex:1;"><b>' + x.network + '</b> · ' + opsEsc(x.wallet) + '</label>' +
           '<b id="treasBal_' + x.network + '"' + (b < 0 ? ' style="color:#a33;"' : '') + '>' + (b < 0 ? '\u2212' : '') + treasIn(Math.abs(b)) + '</b></div>' +
-          (b < 0 ? '<div class="error">Остаток ушёл в минус: проверьте операции этой сети или поправьте остаток ниже</div>' : '') +
-          '<div id="treasAmtBox_' + x.network + '" style="display:none;"><label>Отправлено Юле, USDT</label>' +
+          (b < 0 ? '<div class="error">Остаток ушёл в минус: проверьте операции этой сети или ' + (adm ? 'поправьте остаток ниже' : 'попросите Никиту поправить остаток') + '</div>' : '') +
+          '<div id="treasAmtBox_' + x.network + '" style="display:none;"><label>' + (adm ? 'Отправлено Юле' : 'Переведено мне') + ', USDT</label>' +
           '<input type="text" id="treasAmt_' + x.network + '" inputmode="decimal" autocomplete="off" value="' + treasIn(b) + '"></div></div>';
       }).join('') +
-      '<button type="button" class="btn-calc" id="treasGo" onclick="crmTreas.transfer()">Подтвердить: отправлено Юле</button>' +
-      '<details style="margin-top:14px;"><summary style="cursor:pointer;font-weight:700;">Поправить остаток</summary>' +
+      '<button type="button" class="btn-calc" id="treasGo" onclick="crmTreas.transfer()">Подтвердить: ' + (adm ? 'отправлено Юле' : 'переведено мне') + '</button>' +
+      (adm ? '<details style="margin-top:14px;"><summary style="cursor:pointer;font-weight:700;">Поправить остаток</summary>' +
       '<label>Сеть</label><select id="treasFixNet">' + TREAS_NETS.map(function (n) { return '<option value="' + n + '">' + n + ' · ' + treasWallet(n) + '</option>'; }).join('') + '</select>' +
       '<label>Сколько USDT на кошельке сейчас</label><input type="text" id="treasFixSum" inputmode="decimal" autocomplete="off">' +
       '<label>Почему остаток другой</label><input type="text" id="treasFixNote" maxlength="200">' +
-      '<button type="button" class="btn-calc" onclick="crmTreas.fix()">Записать остаток</button></details>' +
+      '<button type="button" class="btn-calc" onclick="crmTreas.fix()">Записать остаток</button></details>' : '') +
       '<details style="margin-top:14px;" open><summary style="cursor:pointer;font-weight:700;">Движения' + (r.rows.length ? ' · ' + r.rows.length : '') + '</summary>' +
       r.rows.map(function (x) {
-        var a = Number(x.amount), can = x.kind === 'возврат Юле' || x.kind === 'поправка';
+        var a = Number(x.amount), back = x.kind === 'возврат Юле', can = back || (adm && x.kind === 'поправка');
         return '<div style="display:flex;justify-content:space-between;gap:8px;border-top:1px solid #8884;padding:6px 0;font-size:14px;">' +
-          '<span><span style="opacity:.7;">' + debtWhen(x.at) + '</span> · ' + opsEsc(x.network) + '<br>' + opsEsc(x.kind) + (x.opNum ? ' ' + opsEsc(x.opNum) : '') +
-          (x.sent ? ' · возвращено Юле' : '') + (x.note ? ' — ' + opsEsc(x.note) : '') + (x.who ? ' · ' + opsEsc(x.who) : '') +
+          '<span><span style="opacity:.7;">' + debtWhen(x.at) + '</span> · ' + opsEsc(x.network) + '<br>' + (back && !adm ? 'переведено вам' : opsEsc(x.kind)) + (x.opNum ? ' ' + opsEsc(x.opNum) : '') +
+          (x.sent ? (adm ? ' · возвращено Юле' : ' · возвращено вам') : '') + (x.note ? ' — ' + opsEsc(x.note) : '') + (x.who ? ' · ' + opsEsc(x.who) : '') +
           (can ? '<br><button type="button" style="width:auto;margin:4px 0 0;padding:4px 10px;background:#eee;color:#333;font-size:13px;" onclick="crmTreas.cancel(' + Number(x.ref) + ',this)">Отменить запись</button>' : '') + '</span>' +
           '<span style="white-space:nowrap;text-align:right;"><b>' + (a > 0 ? '+' : (a < 0 ? '\u2212' : '')) + treasIn(Math.abs(a)) + '</b><br><span style="opacity:.7;">стало ' + (Number(x.after) < 0 ? '\u2212' : '') + treasIn(Math.abs(x.after)) + '</span></span></div>';
       }).join('') + '</details>';
@@ -3117,9 +3167,9 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     pick: function (n) { opsEl('treasAmtBox_' + n).style.display = opsEl('treasOn_' + n).checked ? '' : 'none'; },
     transfer: function () {
       var items = TREAS_NETS.filter(function (n) { var c = opsEl('treasOn_' + n); return c && c.checked; }).map(function (n) { return { network: n, amount: opsEl('treasAmt_' + n).value }; });
-      if (!items.length) { treasMsg('Отметьте сети, из которых отправили USDT', true); return; }
+      if (!items.length) { treasMsg(crmAdmin() ? 'Отметьте сети, из которых отправили USDT' : 'Отметьте сети, из которых вам перевели USDT', true); return; }
       if (!treasReq) treasReq = 'w' + Date.now() + Math.random().toString(36).slice(2, 8);
-      treasCall('/treas/transfer', { items: items, requestId: treasReq }, 'Записано: ' + items.map(function (x) { return x.network + ' ' + x.amount; }).join(', ') + ' USDT отправлено Юле');
+      treasCall('/treas/transfer', { items: items, requestId: treasReq }, 'Записано: ' + items.map(function (x) { return x.network + ' ' + x.amount; }).join(', ') + ' USDT ' + (crmAdmin() ? 'отправлено Юле' : 'переведено мне'));
     },
     fix: function () { treasCall('/treas/fix', { network: opsEl('treasFixNet').value, fact: opsEl('treasFixSum').value, note: opsEl('treasFixNote').value }, 'Остаток записан'); },
     cancel: function (id, b) {
@@ -3398,6 +3448,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   }
   window.crmApp = {
     show: function (key, opts) {
+      if (tourCl && key !== 'calc') tourExit();
       crmCurTab = key;
       var blocked = !crmSecOpen(key);
       CRM_TABS.forEach(function (t) {
@@ -3564,7 +3615,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     for (var i = 1; i <= TOUR_CHAPTERS.length; i++) if (t[String(i)]) out.push('гл.' + i + ' ✓ ' + t[String(i)]);
     return out.length ? ' · обучение: ' + out.join(', ') : '';
   }
-  var TOUR_CHAPTERS = [[1, 'Базовые обмены'], [2, 'Доллары и партнёр'], [3, 'Мультивалютка и доп. обмен'], [4, 'Фиксация и перенос'], [5, 'Нячанг']];
+  var TOUR_CHAPTERS = [[1, 'Базовые обмены'], [2, 'Доллары и партнёр'], [3, 'Мультивалютка и доп. обмен'], [4, 'Фиксация и перенос'], [5, 'Нячанг'], [6, 'Закрытие кассы']];
   function tourTrainRender() {
     var box = opsEl('crmTrainList');
     if (!box) return;
@@ -3943,6 +3994,277 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     ]);
   }
 
+  var tourCl = null, tourClEp = 0, tourClTyped = 0, tourClSaved = 0;
+  var TOUR_CL_ID = { phys: 'cl2_0_phys', online: 'cl2_0_online', usd: 'cl2_0_usd', fee: 'cl2_0_fee', expense: 'cl2_0_expense', expenseNote: 'cl2_0_expenseNote', raifFact: 'cl2RaifFact', cryptoFact: 'cl2CryptoFact' };
+  var TOUR_CL_NAME = { phys: 'Физическая касса', online: 'Онлайн-касса', usd: 'Доллары в физе', fee: 'Комиссия банкомата', expense: 'Расход за день', raifFact: 'Факт на Райфе', cryptoFact: 'Остаток USDT', raifAdd: 'Пополнение Райфа', yulyaUsdt: 'Юля переводила USDT' };
+  var TOUR_CL_DAYS = {
+    1: { key: '2026-12-03', label: '03.12.2026', prevLabel: '02.12.2026', prevTotal: 90000000, usd: 200, raif: 48250, crypto: 64.28, missed: 3000000,
+      facts: { phys: 0, online: 86794500, usd: 200, fee: 5500, expense: 200000, expenseNote: 'рабочая симка', raifFact: 48250, cryptoFact: 64.28 },
+      orders: [[1801, 'Анна', '15 000 ₽ → 4 200 000 ₫'], [1802, 'Борис', '500 USDT → 13 000 000 ₫'], [1803, 'Вера', '10 700 ₽ → 3 000 000 ₫'], [1804, 'Глеб', '30 000 ₽ → 8 400 000 ₫']], lost: 1803 },
+    2: { key: '2026-12-04', label: '04.12.2026', prevLabel: '03.12.2026', prevTotal: 89994500, usd: 200, raif: 51900, crypto: 47.15, missed: 0,
+      facts: { phys: 0, online: 89637900, usd: 200, fee: 6600, expense: 350000, raifFact: 51900, cryptoFact: 47.15 } }
+  };
+  function tourClFact(k) {
+    var d = TOUR_CL_DAYS[tourCl.day];
+    return k === 'online' && tourCl.fixed ? d.facts.online + d.missed : d.facts[k];
+  }
+  function tourClNum(v) { return Number(String(v === undefined || v === null ? '' : v).replace(/\s/g, '').replace(',', '.')); }
+  function tourClMoney(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
+  function tourClHint(short, cur) {
+    var a = Math.abs(short), big = cur === 'RUB'
+      ? [[1, 'на копейки'], [10, 'на несколько рублей'], [100, 'на несколько десятков рублей'], [1000, 'на несколько сотен рублей'], [10000, 'на несколько тысяч рублей'], [100000, 'на несколько десятков тысяч рублей'], [Infinity, 'на сотни тысяч рублей и больше']]
+      : [[0.01, 'на доли цента'], [1, 'на несколько центов'], [10, 'на несколько долларов'], [100, 'на несколько десятков #'], [1000, 'на несколько сотен #'], [10000, 'на несколько тысяч #'], [Infinity, 'на десятки тысяч # и больше']];
+    return (short > 0 ? 'меньше, чем должно быть, ' : 'больше, чем должно быть, ') +
+      big.filter(function (x) { return a < x[0]; })[0][1].replace('#', cur === 'USDT' ? 'USDT' : 'долларов');
+  }
+  var TOUR_CL_USD = ['Доллары в физической кассе не сходятся с операциями. Пересчитайте купюры.',
+    'Проверьте операции с наличными долларами после прошлого закрытия: все ли внесены в реестр, не внесена ли какая-то дважды, верны ли суммы «принято» и «выдано».',
+    'Доллары брали из кассы или клали в неё вне операций? Такие движения в сверку не входят — внесите их операцией.',
+    'Причину не нашли — напишите владельцу. Он видит расчёт и может разрешить закрытие кассы.'];
+  var TOUR_CL_USDT = ['Пересчитайте фактический остаток USDT на счёте на конец дня.',
+    'Перевод от Юли и от партнёра (Сухарев) — вписаны ли они в свои поля закрытия кассы.',
+    'Обмены дня: все ли операции есть в реестре, верны ли «Получили в эквиваленте USDT» и «Отдали в эквиваленте USDT».',
+    'Отправленные хвосты: отмечены ли они в столбце «Райф +-».',
+    'Операции с USDT: верно ли указаны «Способ оплаты» и «Откуда» — через MetaMask и Aptos деньги идут мимо Bybit.',
+    'История USDT-счёта: каждый приход и расход за день должен находиться в операции, в хвосте или в переводе от Юли.',
+    'Причину не нашли — напишите владельцу. Он видит расчёт и может разрешить закрытие кассы.'];
+  function tourClCity(city, main, f, d) {
+    var row = { city: city, isMain: main, closed: '' };
+    var bad = main ? ['phys', 'online', 'usd'].filter(function (k) { return String(f[k] || '') === ''; })[0] : '';
+    if (bad) { row.error = { phys: 'Физическая касса', online: 'Онлайн касса', usd: 'Доллары в физе' }[bad] + ': введите число'; return row; }
+    var usd = tourClNum(f.usd), need = main ? d.usd : 0;
+    row.withdrawOut = Math.round(tourClNum(f.expense));
+    row.total = Math.round(tourClNum(f.phys) + tourClNum(f.online) + row.withdrawOut + tourClNum(f.fee));
+    row.fee = tourClNum(f.fee);
+    row.usd = usd;
+    row.usdChecked = true;
+    row.usdOk = Math.abs(need - usd) < 0.5;
+    row.usdHint = row.usdOk ? '' : tourClHint(need - usd, 'USD');
+    row.prevLabel = d.prevLabel;
+    row.first = false;
+    row.hasOps = main;
+    row.vndPooled = true;
+    row.poolMain = main;
+    row.pendingWd = [];
+    return row;
+  }
+  function tourClCheck(p) {
+    var d = TOUR_CL_DAYS[tourCl.day], cs = p.cities || {}, c = p.common || {}, main = cs['Дананг'] || {}, nh = cs['Нячанг'] || {};
+    var k = Object.keys(TOUR_CL_NAME).filter(function (x) {
+      var have = String((main[x] !== undefined ? main[x] : c[x]) || ''), want = tourClFact(x);
+      return want !== undefined && have === '' || Math.abs(tourClNum(have) - (want || 0)) > 0.00001;
+    })[0];
+    var spare = ['phys', 'online', 'usd', 'fee', 'expense'].some(function (x) { return tourClNum(nh[x]) > 0; });
+    if (tourCl.day === 1 && (k || spare)) {
+      return { error: k ? 'Учебный день: проверь поле «' + TOUR_CL_NAME[k] + '». ' + (tourClFact(k) !== undefined ? 'Должно быть ' + String(tourClFact(k)).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, ' ') : 'Здесь оставь пусто')
+        : 'Учебный день: поля города Нячанг оставь пустыми' };
+    }
+    var rows = [tourClCity('Дананг', true, main, d), tourClCity('Нячанг', false, nh, d)];
+    var diff = rows[0].error ? -rows[1].total : d.prevTotal - rows[0].total - rows[1].total, abs = Math.abs(diff), vndOk = abs < 0.5;
+    var raifNo = String(c.raifFact || '') === '', raifShort = Math.round((d.raif + tourClNum(c.raifAdd) - tourClNum(c.raifFact)) * 100) / 100;
+    rows.forEach(function (r) {
+      if (r.error) return;
+      r.vndOk = vndOk;
+      r.poolDiff = diff;
+      r.ok = vndOk && r.usdOk;
+      if (r.isMain) {
+        r.raifChecked = !raifNo;
+        r.raifNoFact = raifNo;
+        r.raifOk = !raifNo && raifShort === 0;
+        r.raifFact = raifNo ? null : tourClNum(c.raifFact);
+        r.raifHint = raifNo || r.raifOk ? '' : tourClHint(raifShort, 'RUB');
+        r.ok = r.ok && r.raifOk;
+      }
+      r.hints = [];
+      if (!vndOk && r.poolMain) {
+        r.hints.push((diff > 0 ? 'В кассе меньше, чем должно быть: не хватает ' : 'В кассе больше, чем должно быть: лишние ') + tourClMoney(abs) +
+          ' VND (по сверке физ + онлайн + к выводу + расход + комиссия должно быть ' + tourClMoney(d.prevTotal) + ')');
+        if (r.fee > 0 && Math.abs(abs - r.fee) < 0.5) r.hints.push('Разница равна комиссии банкомата. Возможно, комиссию вписали дважды или не вписали вовсе');
+        if (abs >= 100000 && abs % 100000 === 0) r.hints.push('Сумма разницы круглая (' + tourClMoney(abs) + '): похоже на ошибку пересчёта пачки купюр или пропущенную выдачу');
+        r.hints.push('Не пополняли и не изымали кассу донгами вне операций? Такие движения в сверку не входят: их сумма может быть этой разницей');
+      }
+      if (!r.usdOk) r.hints = r.hints.concat(TOUR_CL_USD);
+    });
+    var cr = { checked: false, ok: false, noFact: true };
+    if (String(c.cryptoFact || '') !== '') {
+      var fact = tourClNum(c.cryptoFact), over = Math.round((fact - d.crypto - tourClNum(c.yulyaUsdt)) * 10000) / 10000;
+      cr = { checked: true, ok: Math.abs(over) < 0.001, fact: fact };
+      if (!cr.ok) { cr.hints = TOUR_CL_USDT; cr.diffHint = tourClHint(-over, 'USDT'); }
+    }
+    var ok = cr.ok && rows.every(function (r) { return r.ok; });
+    if (ok && (k || spare)) return { error: 'Общая сумма сошлась, но цифры стоят не в своих полях. Сверь каждое поле с сообщениями казначея, курьера и руководителя' };
+    return { ok: ok, date: d.key, dateLabel: d.label, cities: rows, crypto: cr, mainCity: 'Дананг', owner: false,
+      selfDebts: null, payouts: null, from: d.key, fromLabel: d.label, rangeDays: 1, raifHas: true, tailsStale: false };
+  }
+  function tourClAnswer(path, b) {
+    var d = TOUR_CL_DAYS[tourCl.day], p = b.p || {};
+    if (path === '/close/day-status') {
+      var at = tourCl.closed ? d.label.slice(0, 5) + ' 22:40' : '';
+      return { date: d.key, dateLabel: d.label, today: d.key, lastClosed: d.key, closedAll: tourCl.closed, mainCity: 'Дананг', saved: null, selfDebts: null, payouts: null, sent: '',
+        cities: ['Дананг', 'Нячанг'].map(function (c, i) { return { city: c, isMain: !i, closed: at, prevLabel: d.prevLabel, first: false }; }) };
+    }
+    if (path === '/close/init-all' || path === '/close/commit-all') {
+      if (p.date !== d.key) return null;
+      if (path === '/close/init-all') return tourClCheck(p);
+      if (p.force) return { error: 'Учебный режим: код здесь не поможет. Сначала найди причину сам' };
+      var m = p.cities['Дананг'], r = tourClCheck(p);
+      if (r.error || !r.ok) return { error: r.error || 'Касса не сходится: закрыть нельзя. Нажмите «Проверить» ещё раз и разберитесь с причиной' };
+      if (tourClNum(m.expense) > 0 && !String(m.expenseNote || '').trim()) return { error: 'Дананг — Впишите комментарий к расходу Дананг: без него закрыть кассу нельзя' };
+      tourCl.closed = true;
+      if (tourCl.day === 2) tourCl.passed = true;
+      return { ok: true, date: d.key, dateLabel: d.label, closedAt: '22:40' };
+    }
+    if (path === '/balances/save-all') return p.date === d.key ? { error: 'Учебный режим: остатки не записываются. Нажми «Проверить»' } : null;
+    return { error: 'Учебный режим: на сервер ничего не уходит' };
+  }
+  function tourClFetch(path, body) {
+    var r;
+    try { r = tourClAnswer(path, JSON.parse(JSON.stringify(body || {}))); }
+    catch (e) { setTimeout(tourExit, 0); r = { error: 'Обучение прервалось. Начни главу заново' }; }
+    if (!r) return new Promise(function () {});
+    return Promise.resolve({ ok: true, status: 200, text: function () { return Promise.resolve(JSON.stringify(r)); } });
+  }
+  function tourClDirty() {
+    return tourClTyped > tourClSaved && Array.prototype.some.call(document.querySelectorAll('#cl2Form input'), function (x) { return x.type === 'checkbox' ? x.checked && !x.disabled : !!x.value; });
+  }
+  function tourClWipe() {
+    tourClEp++;
+    ['cl2RaifFact', 'cl2RaifAdd', 'cl2CryptoFact', 'cl2YulyaUsdt', 'cl2SelfUsdt'].forEach(function (id) { tEl(id).value = ''; });
+    tEl('cl2CryptoFact').readOnly = false;
+    tEl('cl2CryptoFact').title = '';
+    W.cl2Build([]);
+    W.cl2Invalidate();
+    W.cl2Day = '';
+    ['cl2Date', 'cl2Status', 'cl2Prelim', 'cl2SaveMsg'].forEach(function (id) { tEl(id).innerHTML = ''; });
+    tEl('cl2Form').style.display = 'none';
+    W.btnSet('btnCl2Init', 'Проверить', '', false);
+    W.btnSet('btnCl2Save', 'Записать остатки, не закрывая кассу', '', false);
+    W.btnSet('btnCl2Close', 'Закрыть кассу', '', false);
+  }
+  function tourClOn() {
+    tourClWipe();
+    tourClSaved = tourClTyped;
+    tourCl = { day: 1, fixed: false, closed: false, passed: false, nav: true };
+    var p = tEl('cash2Panel'), b = document.createElement('div');
+    b.id = 'tourClBar';
+    b.style.cssText = 'position:sticky;top:0;z-index:50;background:#2e7d32;color:#fff;font-weight:bold;text-align:center;padding:10px;border-radius:8px;margin-bottom:10px;';
+    b.textContent = 'Учебный день: касса ненастоящая';
+    var l = document.createElement('div');
+    l.id = 'tourClList';
+    l.className = 'card';
+    l.style.display = 'none';
+    p.insertBefore(l, p.firstChild);
+    p.insertBefore(b, l);
+    p.style.paddingBottom = '60vh';
+    W.switchTab('cash2');
+    tourCl.nav = false;
+  }
+  function tourClOff(away) {
+    if (!tourCl) return;
+    tourCl = null;
+    tEl('cash2Panel').style.paddingBottom = '';
+    ['tourClBar', 'tourClList'].forEach(function (id) { var e = tEl(id); if (e) e.parentNode.removeChild(e); });
+    tourClWipe();
+    if (!away) W.cl2Load();
+  }
+  function tourClTick() {
+    try { tourTick(); } catch (e) { tourExit(); }
+  }
+  function tourClAt(st) {
+    if (tourS.noAuto || tourCl.day !== st.day) {
+      tourCl.day = st.day;
+      tourCl.fixed = !!st.fixed;
+      tourCl.closed = false;
+      tourClWipe();
+      if (st.must) W.scrollTo(0, 0);
+      W.cl2Load();
+      var ep = tourClEp;
+      setTimeout(function () {
+        if (ep !== tourClEp) return;
+        Object.keys(TOUR_CL_ID).slice(0, st.fill || 0).forEach(function (k) { W.cl2Put(TOUR_CL_ID[k], tourClFact(k), 4, k === 'expenseNote'); });
+        if (st.check) W.cl2Init();
+      }, 0);
+    }
+    tourClList(st, '');
+  }
+  function tourClList(st, note) {
+    var box = tEl('tourClList'), d = TOUR_CL_DAYS[1];
+    box.style.display = st.list ? '' : 'none';
+    if (!st.list) return;
+    var css = 'display:block;width:100%;margin:6px 0 0;padding:10px;text-align:left;font-size:14px;font-weight:normal;border:1px solid #ccc;border-radius:8px;box-sizing:border-box;';
+    box.innerHTML = '<h3>Заявки дня</h3>' + d.orders.map(function (o) {
+      var hit = tourCl.fixed && o[0] === d.lost;
+      return '<button type="button" id="tourClOrd_' + o[0] + '" style="' + css + 'background:' + (hit ? '#e8f5e9' : '#fff') + ';color:#222;" onclick="tour.pick(' + o[0] + ')">№' + o[0] + ' · ' + o[1] + ' · ' + o[2] + '</button>';
+    }).join('') + '<div id="tourClNote" style="margin-top:8px;font-weight:bold;color:' + (tourCl.fixed ? '#2e7d32' : '#c62828') + ';">' + note + '</div>' +
+      '<h3 style="margin-top:14px;">Завершённые операции</h3>' + d.orders.filter(function (o) { return o[0] !== d.lost; }).map(function (o) {
+      return '<div style="padding:6px 0;border-bottom:1px solid #eee;font-size:14px;">№' + o[0] + ' · ' + o[2] + '</div>';
+    }).join('');
+  }
+  function tourClPick(num) {
+    var st = tourStep_(), lost = TOUR_CL_DAYS[1].lost;
+    if (!tourCl || !st || !st.list || tourCl.fixed) return;
+    tourCl.fixed = num === lost;
+    tourClList(st, tourCl.fixed ? 'Верно: №' + lost + ' в операциях нет. Это и есть 3 000 000 ₫' : '№' + num + ' в операциях есть. Ищи заявку, которой нет во втором списке');
+  }
+  function tourClField(k, text) {
+    return { el: tourId(TOUR_CL_ID[k]), inputId: TOUR_CL_ID[k], text: text, fill: Object.keys(TOUR_CL_ID).indexOf(k) + 1,
+      cond: function () { var e = tEl(TOUR_CL_ID[k]); return !!e && Math.abs(W.parseNum(e.value) - tourClFact(k)) < 0.00001; } };
+  }
+  function tourClOkNow() { return !!W.cl2State && W.cl2State.ok === true; }
+  function tourSteps6() {
+    var all = { fill: 8 }, seen = { fill: 8, check: true }, fixed = { fill: 8, fixed: true }, last = { fill: 8, fixed: true, check: true };
+    var on = function (o, st) { return Object.assign({}, o, st); };
+    var steps = [
+      { manual: true, text: '<b>Обучение: калькулятор, глава 6 — закрытие кассы.</b><br>Один учебный день закроем вместе, второй ты закроешь сам: это зачёт. Всё понарошку: настоящую кассу глава не трогает.' },
+      { manual: true, text: '<b>Порядок вечера: курьер.</b><br>Кассы у него нет: донги ему переводят под каждый обмен, и он сразу отдаёт их клиенту. Вечером он пишет, какую комиссию взял банкомат.' },
+      { manual: true, text: '<b>Порядок вечера: ты.</b><br>Сверяешь заявки дня с «Завершёнными операциями». Каждый обмен должен быть внесён, с верной суммой и датой.' },
+      { manual: true, text: '<b>Порядок вечера: казначей.</b><br>Он делает вывод донгов и присылает балансы: онлайн-касса, Райф, USDT. Только потом ты закрываешь кассу.<br>Почему так: закрытие фиксирует остатки конца дня. Вывод после закрытия поменяет их, и день разойдётся.' },
+      { el: tourId('tourClBar'), manual: true, text: '<b>Экран закрытия.</b><br>Он такой же, как настоящий. Зелёная строка сверху — знак, что день учебный.' },
+      { el: tourId('cl2Date'), manual: true, text: '<b>День, который закрываем.</b><br>Сверь дату до того, как вписывать цифры. Сейчас закрываем 03.12.' },
+      tourClField('phys', '<b>Физическая касса.</b><br>Донгов наличными мы не держим, у курьера кассы нет. Впиши 0: пустым поле оставить нельзя.'),
+      tourClField('online', '<b>Онлайн-касса.</b><br>Донги на нашем счёте после вывода, цифру присылает казначей. Он написал: «Онлайн-касса 86 794 500 ₫, Райф 48 250 ₽, USDT 64,28. Комиссия банкомата по моим выдачам 2 200 ₫».<br>Впиши 86 794 500.'),
+      tourClField('usd', '<b>Доллары в физе.</b><br>Наличные доллары хранятся у руководителей, остаток на конец дня пишут они. Впиши 200.'),
+      tourClField('fee', '<b>Комиссия банкомата.</b><br>Её пишут двое: курьер по своим снятиям, казначей по своим выдачам. Курьер написал: «Комиссия банкомата 3 300 ₫». Сложи 3 300 и 2 200 от казначея. Впиши 5 500.'),
+      tourClField('expense', '<b>Расход за день.</b><br>Деньги, которые ушли не на обмен. Их платит казначей с онлайн-кассы. Днём он написал: «Купил рабочую симку, 200 000 ₫ с онлайн-кассы». Впиши 200 000.'),
+      { el: tourId('cl2_0_expenseNote'), inputId: 'cl2_0_expenseNote', doneBtn: true, fill: 6, text: '<b>Комментарий к расходу.</b><br>Есть расход — комментарий обязателен, без него касса не закроется. Напиши, на что ушли деньги, например «рабочая симка», и нажми «Готово» ниже.', cond: function () { return tourText('cl2_0_expenseNote'); } },
+      tourClField('raifFact', '<b>Факт на Райфе.</b><br>Сколько рублей на карте. Цифра от казначея, одна на оба города. Впиши 48 250.'),
+      tourClField('cryptoFact', '<b>Остаток USDT.</b><br>Сколько USDT на счёте на конец дня. Тоже от казначея и тоже один на оба города. Впиши 64,28.'),
+      on(all, { el: tourId('cl2YulyaUsdt'), manual: true, text: '<b>Необязательные поля.</b><br>Переводы от Юли на Райф и в USDT вписываешь, только если они были. Казначей про них не писал — оставь пустыми.' }),
+      on(all, { el: tourId('cl2_1_tab'), text: '<b>Второй город.</b><br>Касса, доллары, комиссия и расход у каждого города свои. Нажми вкладку «Нячанг».', cond: function () { return W.cl2Tab === 1; } }),
+      on(all, { el: tourId('cl2_0_tab'), text: '<b>Нячанг.</b><br>Наличные там выдаёт партнёр. Пустые поля у Нячанга считаются нулём, оставь их так. Нажми вкладку «Дананг».', cond: function () { return W.cl2Tab === 0; } }),
+      on(all, { el: tourId('btnCl2Init'), text: '<b>Нажми «Проверить».</b><br>Касса сверит твои цифры с операциями и с прошлым закрытием.', cond: function () { return !!W.cl2State && W.cl2State.ok === false; } }),
+      on(seen, { el: tourId('cl2Result'), manual: true, text: '<b>Не сошлось.</b><br>Не хватает 3 000 000 ₫. Допуск — ноль, даже маленькую разницу не пропускаем.<br>По долларам, Райфу и USDT точную сумму ты не увидишь: только больше или меньше и примерно на сколько.' }),
+      on(seen, { el: tourId('cl2Result'), manual: true, text: '<b>Ищи причину сам, по порядку.</b><br>1. Заявки против операций: всё ли внесено.<br>2. Сообщения курьера против заявок: те ли суммы выдали.<br>3. Фактическая выдача в операциях.<br>4. Дата операции: не попала ли в другой день.' }),
+      on(seen, { el: tourId('cl2ForceBox'), manual: true, text: '<b>Код владельца — не выход.</b><br>«Разрешить закрытие кассы» прячет ошибку, а не находит её. Сначала ищешь сам. Не нашёл — пишешь руководителям и перечисляешь, что уже проверил.' }),
+      on(seen, { el: tourId('tourClList'), list: true, text: '<b>Заявки против операций.</b><br>На экране два списка. Найди в заявках обмен, который забыли внести, и нажми на него.', cond: function () { return !!tourCl && tourCl.fixed; } }),
+      on(fixed, tourClField('online', '<b>Обмен внесён.</b><br>В работе ты внесёшь его сам, датой обмена. Казначей сделал по нему вывод и прислал новый остаток онлайн-кассы. Впиши 89 794 500.')),
+      on(fixed, { el: tourId('btnCl2Init'), text: '<b>Нажми «Проверить» ещё раз.</b><br>Поменял цифру — проверяем заново.', cond: tourClOkNow }),
+      on(last, { el: tourId('btnCl2Close'), text: '<b>Сошлось.</b><br>Все строки сходятся, появилась кнопка. Нажми «Закрыть кассу».', cond: function () { return !!tourCl && tourCl.closed; } }),
+      on(last, { manual: true, text: '<b>День закрыт. Теперь зачёт.</b><br>Следующий день, 04.12. Заявки уже сверены, все обмены внесены. Дальше только сообщения казначея, курьера и руководителя, без подсказок. Не сойдётся — ищи причину, попыток сколько угодно.' }),
+      { day: 2, must: true, auto: true, el: tourClFocus, text: '<b>Зачёт: закрой кассу за 04.12.</b><br><b>Казначей, 14:20.</b> Купил зарядку для рабочего телефона, 350 000 ₫ с онлайн-кассы.<br><b>Курьер, 22:05.</b> Комиссия банкомата 4 400 ₫.<br><b>Казначей, 22:20.</b> Вывод сделал. Онлайн-касса 89 637 900 ₫, Райф 51 900 ₽, USDT 47,15. Комиссия банкомата по моим выдачам 2 200 ₫.<br><b>Руководитель:</b> наличных долларов 200.', cond: function () { return !!tourCl && tourCl.passed; } },
+      { day: 2, manual: true, done: true, label: 'Готово', text: '<b>Глава 6 пройдена ✓</b><br>Ты закрыл кассу сам. Ты умеешь: собрать цифры у казначея, курьера и руководителей, вписать остатки, найти расхождение и закрыть день. Отметка о прохождении видна владельцу.' }
+    ];
+    steps.forEach(function (st) { st.day = st.day || 1; st.onEnter = function () { tourClAt(st); }; });
+    return steps;
+  }
+  function tourClFocus() {
+    var a = document.activeElement;
+    return a && a.closest && a.closest('#cl2Form') && a.tagName === 'INPUT' ? a : null;
+  }
+  if (typeof document.addEventListener === 'function') ['input', 'change'].forEach(function (ev) {
+    document.addEventListener(ev, function (e) {
+      if (!tourCl && e.target && e.target.id !== 'cl2Date' && e.target.closest && e.target.closest('#cash2Panel')) tourClTyped++;
+    }, true);
+  });
+  window.addEventListener('load', function () {
+    var own = W.cl2IsOwner, go = W.switchTab;
+    if (typeof own === 'function') W.cl2IsOwner = function () { return !tourCl && own(); };
+    if (typeof go === 'function') W.switchTab = function () {
+      if (tourCl && !tourCl.nav) { tourClOff(true); tourExit(); }
+      return go.apply(this, arguments);
+    };
+  });
+
   function tourDom() {
     if (tEl('tourHi')) return;
     var hi = document.createElement('div');
@@ -4004,7 +4326,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     tourS.noAuto = !!back;
     tourS.stray = '';
     tourS.goneAt = 0;
-    if (st.onEnter) try { st.onEnter(); } catch (e) {}
+    if (st.onEnter) try { st.onEnter(); } catch (e) { if (tourCl) { tourExit(); return; } }
     if (st.done && !tourS.doneSent) {
       tourS.doneSent = true;
       crmFetch('/training/done', { chapter: tourS.ch }, 'POST', function () { tourTrainRender(); }, function () {});
@@ -4153,6 +4475,8 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   }
   function tourNext() {
     if (!tourS) return;
+    var st = tourStep_();
+    if (st && st.must && !st.cond()) return;
     tourS.idx++;
     if (tourS.idx >= tourS.steps.length) { tourExit(); return; }
     tourShow();
@@ -4164,6 +4488,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     if (hi) hi.style.display = 'none';
     if (cd) cd.style.display = 'none';
     tourPmSpace(0);
+    tourClOff();
   }
   window.tourSimAdd = function () { return !!tourS; };
   window.tourSimConfirm = function () {
@@ -4178,15 +4503,18 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   window.tour = {
     start: function (ch) {
       if (tourS) return;
-      var made = { 1: tourSteps1, 2: tourSteps2, 3: tourSteps3, 4: tourSteps4, 5: tourSteps5 }[ch];
+      var made = { 1: tourSteps1, 2: tourSteps2, 3: tourSteps3, 4: tourSteps4, 5: tourSteps5, 6: tourSteps6 }[ch];
       if (!made) return;
-      if (W.lastCalc && !window.confirm('Начать обучение? Текущий расчёт в калькуляторе очистится')) return;
+      var cl = ch === 6;
+      if ((cl ? W.edCalc : W.lastCalc) && !window.confirm('Начать обучение? Текущий расчёт в калькуляторе очистится')) return;
+      if (cl && tourClDirty() && !window.confirm('Начать обучение? Остатки на экране закрытия не записаны — они очистятся')) return;
       window.crmApp.show('calc');
-      try { tourClean(); W.savedExchanges = []; W.doRenderList(); } catch (e) {}
+      if (!cl) try { tourClean(); W.savedExchanges = []; W.doRenderList(); } catch (e) {}
       tourDom();
       tourSwipeHid = false;
       tourSwipeDone = false;
-      tourS = { ch: ch, idx: 0, steps: made(), sim: false, doneSent: false, timer: setInterval(tourTick, 400) };
+      tourS = { ch: ch, idx: 0, steps: made(), sim: false, doneSent: false, timer: setInterval(cl ? tourClTick : tourTick, 400) };
+      if (cl) try { tourClOn(); } catch (e) { tourExit(); return; }
       if (!tourScrollOn) {
         tourScrollOn = true;
         window.addEventListener('scroll', tourRaf, { capture: true, passive: true });
@@ -4203,7 +4531,8 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     back: function () { tourBack(); },
     shut: function () { if (tourS && tourS.stray) tourModalShut(tourS.stray); },
     done: function () { tourDone(); },
-    exit: function () { tourExit(); }
+    exit: function () { tourExit(); },
+    pick: function (num) { tourClPick(num); }
   };
   window.addEventListener('load', function () {
     if (typeof window.opNumSync !== 'function' || typeof window.isOnlineCourierCli !== 'function' || typeof window.bdActive !== 'function') return;
@@ -5684,6 +6013,7 @@ function mcLivePick_() {
   if (!bdActive()) return false;
   var f = [], outs = mcOuts_(), i, blanks = 0, blank = -1;
   for (i = 1; i <= mcN.From; i++) f.push(mcField('From', i).sum || 0);
+  if (mode === 'reverse') return !edCalc && f.length === 1 && (!(f[0] > 0) || (!!mcDayLast && Math.abs(mcDayLast.from - f[0]) < 0.005));
   if (f.some(function (x) { return !(x > 0); })) return false;
   outs.forEach(function (x, k) { if (!(x > 0)) { blanks++; blank = k; } });
   var split = f.length === 1 && outs.length > 1;
@@ -5703,7 +6033,7 @@ function bdDateStale_() {
     if (lastCalc.pairs) {
       var ci = -1;
       lastCalc.pairs.forEach(function (p, k) { if (p.calc) ci = k; });
-      mcDayLast = { outs: mcOuts_().join('|'), calc: ci };
+      mcDayLast = lastCalc.mode === 'reverse' ? { outs: '', calc: -1, from: Number(lastCalc.sumFrom) } : { outs: mcOuts_().join('|'), calc: ci };
     } else bdLast = { side: lastCalc.mode === 'direct' ? 'To' : 'From', val: Number(lastCalc.mode === 'direct' ? lastCalc.sumTo : lastCalc.sumFrom) || 0 };
   }
   lastCalc = null;
@@ -6007,7 +6337,7 @@ var NAV_GROUPS = [
 
 function navRole() { return role === 'senior' ? 'senior' : (role === 'owner' ? 'owner' : 'op'); }
 
-function navTreas_() { return !!window.crmTreas && window.crmIsAdmin !== false; }
+function navTreas_() { return !!window.crmTreas; }
 
 function navGroupsFor() {
   var r = navRole();
@@ -6074,6 +6404,12 @@ function usdOut_() {
   return document.getElementById('valTo').value === 'USD' && !edCalc && !mcIsMulti() && (!bdActive() || bdLiveOn);
 }
 
+function usd100Err_(v) {
+  if (!(v % 100)) return '';
+  var low = Math.floor(v / 100) * 100;
+  return 'Доллары выдаём кратно 100: ' + (low ? fmtMoney(low, 'VND') + ' или ' : '') + fmtMoney(low + 100, 'VND');
+}
+
 function usdOutNote_(on) {
   var e = document.getElementById('usdOutNote'), s = document.getElementById('sumTo');
   if (!e) return;
@@ -6130,7 +6466,7 @@ function switchTab(m, keep) {
   mode = m;
   usdOutNote_(false);
   if (keep) lastCalc = null;
-  rbSync();
+  mcSync();
   document.getElementById('labelSumFrom').innerText = m === 'direct' ? 'Сумма' : 'Сумма (посчитается)';
   document.getElementById('labelSumTo').innerText = m === 'direct' ? 'Сумма (посчитается)' : 'Сумма';
   bdSyncLabels();
@@ -6402,7 +6738,8 @@ function mcRowHtml(side, i) {
 
 function mcAdd(side) {
   if (mcN[side] >= MC_MAX) return;
-  var usdBack = mode === 'reverse' && usdOut_();
+  var usdBack = side === 'From' && mode === 'reverse' && usdOut_();
+  if (mode === 'reverse') { usdOutNote_(false); calcDrop_(); }
   var i = ++mcN[side];
   var d = document.createElement('div');
   d.id = 'mcRow' + side + i;
@@ -6424,6 +6761,7 @@ function mcAdd(side) {
 
 function mcRemove(side) {
   if (mcN[side] <= 1) return;
+  if (mode === 'reverse') calcDrop_();
   var el = document.getElementById('mcRow' + side + mcN[side]);
   if (el) el.parentNode.removeChild(el);
   delete ouPrice[ouKey_(side, mcN[side])];
@@ -6440,11 +6778,17 @@ function mcSync() {
     if (a) a.style.display = mcN[sd] >= MC_MAX ? 'none' : 'inline-block';
     if (d) d.style.display = mcN[sd] > 1 ? 'inline-block' : 'none';
   });
+  for (var i = 2; i <= mcN.To; i++) {
+    var ck = document.getElementById('mcCalc' + i);
+    if (!ck) continue;
+    ck.parentNode.style.display = mode === 'reverse' ? 'none' : '';
+    document.getElementById('sumTo' + i).disabled = mode !== 'reverse' && ck.checked;
+  }
   rbSync();
   var h = document.getElementById('mcHint');
   if (!h) return;
   h.style.display = mcIsMulti() ? 'block' : 'none';
-  h.innerHTML = '<b>Несколько валют.</b> Строки связываются по номеру: вход 1 считается в выход 1, вход 2 — в выход 2. Если на входе несколько валют, а на выходе одна — каждая валюта считается по своему курсу, донги складываются в одну выдачу; переключателем под расчётом выберите, за счёт какой валюты округлять. Каждая пара уйдёт в реестр своей строкой с суффиксом (01-1610.1, 01-1610.2), а курс и процент у каждой считаются по её собственной сумме, не по общей. Если на входе одна валюта, а выдач несколько — впишите суммы всех выдач кроме одной и отметьте у неё «Рассчитать сумму»: туда уйдёт остаток. Нал USD/EUR, наличные рубли и рубли на выходе считаются: курс партнёра и «откуда рубли» спрашиваются отдельно по каждой строке. Транши рублей внутри строки не делаются — для них добавьте ещё строку.';
+  h.innerHTML = '<b>Несколько валют.</b> Строки связываются по номеру: вход 1 считается в выход 1, вход 2 — в выход 2. Если на входе несколько валют, а на выходе одна — каждая валюта считается по своему курсу, донги складываются в одну выдачу; переключателем под расчётом выберите, за счёт какой валюты округлять. Каждая пара уйдёт в реестр своей строкой с суффиксом (01-1610.1, 01-1610.2), а курс и процент у каждой считаются по её собственной сумме, не по общей. Если на входе одна валюта, а выдач несколько — впишите суммы всех выдач кроме одной и отметьте у неё «Рассчитать сумму»: туда уйдёт остаток. В обратном расчёте впишите все суммы, которые получает клиент, — посчитается, сколько он отдаёт. Нал USD/EUR, наличные рубли и рубли на выходе считаются: курс партнёра и «откуда рубли» спрашиваются отдельно по каждой строке. Транши рублей внутри строки не делаются — для них добавьте ещё строку.';
 }
 
 function mcCell_(side, i) {
@@ -6769,11 +7113,13 @@ function mcField(side, i) {
 }
 
 function mcBuild() {
-  if (mode !== 'direct') return { error: 'Несколько валют считаются только в прямом расчёте: сначала сумма от клиента, потом выдачи' };
+  if (mode !== 'direct' && edCalc) return { error: 'Несколько валют считаются только в прямом расчёте: сначала сумма от клиента, потом выдачи' };
+  if (mode !== 'direct' && mcN.From > 1) return { error: 'В обратном расчёте у клиента одна валюта: впишите, что он получает. Несколько валют от клиента считаются в прямом расчёте' };
   var from = [], to = [], i;
   for (i = 1; i <= mcN.From; i++) from.push(mcField('From', i));
   for (i = 1; i <= mcN.To; i++) to.push(mcField('To', i));
   var pairs = [], split = false, merge = false, bd = bdActive() && !mcLiveOn;
+  var rev = mode !== 'direct' && !bd;
   if (mcLiveOn) to.forEach(function (t, k) { t.calc = from.length === 1 && to.length > 1 && k === mcLiveCalc; });
   var totalTo = '', dayRecalc = false;
   var sameOut = to.length > 1 && to.every(function (t) { return t.val === to[0].val && t.form === to[0].form && (!t.net || !to[0].net || t.net === to[0].net) && (!t.src || !to[0].src || t.src === to[0].src); });
@@ -6806,7 +7152,7 @@ function mcBuild() {
     }
   } else if (from.length === 1 && to.length > 1) {
     split = true;
-    if (!(from[0].sum > 0)) return { error: 'Впишите сумму, которую отдаёт клиент' };
+    if (!rev && !(from[0].sum > 0)) return { error: 'Впишите сумму, которую отдаёт клиент' };
     var marked = 0;
     for (i = 0; i < to.length; i++) {
       if (bd) {
@@ -6816,13 +7162,19 @@ function mcBuild() {
                      valTo: to[i].val, formTo: to[i].form, sumTo: to[i].sum, calc: false });
         continue;
       }
+      if (rev) {
+        if (!(to[i].sum > 0)) return { error: 'Выдача ' + (i + 1) + ': впишите сумму, которую получает клиент' };
+        var usdErr = to[i].val === 'USD' ? usd100Err_(to[i].sum) : '';
+        if (usdErr) return { error: 'Выдача ' + (i + 1) + '. ' + usdErr };
+        to[i].calc = false;
+      }
       if (to[i].calc) marked++;
       else if (!(to[i].sum > 0)) return { error: 'Выдача ' + (i + 1) + ': впишите сумму или отметьте «Рассчитать сумму»' };
       pairs.push({ valFrom: from[0].val, formFrom: from[0].form, sumFrom: '',
                    payMethod: from[0].pay, payMethodTouched: from[0].touched,
                    valTo: to[i].val, formTo: to[i].form, sumTo: to[i].calc ? '' : to[i].sum, calc: to[i].calc });
     }
-    if (!bd && marked !== 1) return { error: 'Отметьте «Рассчитать сумму» ровно у одной выдачи — туда уйдёт остаток' };
+    if (!bd && !rev && marked !== 1) return { error: 'Отметьте «Рассчитать сумму» ровно у одной выдачи — туда уйдёт остаток' };
   } else {
     return { error: 'Строк на входе ' + from.length + ', на выходе ' + to.length + '. Делается либо поровну, либо несколько валют на входе и одна на выходе, либо одна валюта на входе и несколько выдач' };
   }
@@ -6860,7 +7212,7 @@ function mcBuild() {
     if (P && P.row === rk && P.sig === mcSig_(pairs, rk) && Math.abs(Number(pairs[rk].sumFrom) - P.sumFrom) < 1e-6) pairs[rk].r100 = { sumTo: P.sumTo, fixed: P.fixed };
     else mcR100Pin = null;
   } else mcR100Pin = null;
-  return { pairs: pairs, split: split, merge: merge, roundRow: rk, totalFrom: from[0].sum, totalTo: totalTo, dayRecalc: dayRecalc, facts: bd, dayLive: mcLiveOn };
+  return { pairs: pairs, split: split, merge: merge, roundRow: rk, totalFrom: rev ? '' : from[0].sum, totalTo: totalTo, dayRecalc: dayRecalc, facts: bd, dayLive: mcLiveOn, reverse: rev };
 }
 
 function mcSig_(pairs, k) {
@@ -6994,6 +7346,7 @@ function mcActTotalHint() {
 }
 
 function mcCalc() {
+  calcDrop_();
   Object.keys(mcExtra).forEach(function (k) {
     if (mcExtra[k] && mcExtra[k].rubOut) { mcRoPrev[k] = mcExtra[k].rubOut; delete mcExtra[k].rubOut; }
   });
@@ -7032,7 +7385,7 @@ function mcSend(b) {
       out.innerHTML = '<div class="error">Ошибка: ' + escHtml(errText(err)) + '</div>';
       btnSet('btnCalc', 'Не рассчитано. Повторить', 'fail', false, 'Посчитать', 3500);
     })
-    .calcMultiFromClient({ mode: 'direct', split: b.split, merge: !!b.merge, roundRow: b.roundRow || 0, totalTo: b.totalTo || '', dayRecalc: !!b.dayRecalc, totalFrom: b.totalFrom, pairs: b.pairs,
+    .calcMultiFromClient({ mode: b.reverse ? 'reverse' : 'direct', split: b.split, merge: !!b.merge, roundRow: b.roundRow || 0, totalTo: b.totalTo || '', dayRecalc: !!b.dayRecalc, totalFrom: b.totalFrom, pairs: b.pairs,
                            facts: !!b.facts, opDate: opDateValue(), city: document.getElementById('opCity').value,
                            editDay: b.dayLive ? opDateValue() : '', editOwn: b.dayLive && edCalc ? edCalc.ownRows || [] : [] });
 }
@@ -7058,6 +7411,7 @@ function mcPmNext() {
 }
 
 function mcResend_() {
+  calcDrop_();
   var b = mcBuild();
   if (b.error) { document.getElementById('calcResult').innerHTML = '<div class="error">' + escHtml(b.error) + '</div>'; return; }
   mcSend(b);
@@ -7145,7 +7499,7 @@ function mcActHint(i) {
 }
 function mcActCollect() {
   if (!lastCalc || !lastCalc.pairs) return '';
-  if (lastCalc.facts) return '';
+  if (lastCalc.facts || lastCalc.mode === 'reverse') return '';
   if (lastCalc.merge) {
     var et = document.getElementById('mcActTotal'), vt = et ? parseNum(et.value) : NaN;
     if (!et || et.value === '' || isNaN(vt) || vt <= 0) return 'Впишите, сколько клиент фактически получил, или нажмите «Выдали как посчитано»';
@@ -7165,6 +7519,12 @@ function mcActCollect() {
     lastCalc.pairs[i].actual = v;
   }
   return '';
+}
+
+function mcMaxRow_(pairs) {
+  var k = 0;
+  for (var i = 1; i < pairs.length; i++) if (Number(pairs[i].sumFrom) > Number(pairs[k].sumFrom)) k = i;
+  return k;
 }
 
 function mcApply(b, res) {
@@ -7201,6 +7561,8 @@ function mcApply(b, res) {
       pr.actual = rw.sumTo;
       if (rw.dayRecalcNote) html += '<div style="text-align:center;color:#274e13;font-size:13px;">Строка ' + (i + 1) + ': ' + escHtml(rw.dayRecalcNote) + '</div>';
       if (rw.dayCheck) html += '<div class="stale-warn">⚠ Строка ' + (i + 1) + ': ' + escHtml(rw.dayCheck) + '</div>';
+    } else if (b.reverse) {
+      pr.actual = rw.sumTo;
     } else {
       html += '<div style="margin:2px 0 12px;padding:8px 10px;background:#fff;border-radius:8px;">' +
               '<label style="font-size:13px;color:#555;display:block;margin-bottom:4px;">Фактически ' +
@@ -7214,17 +7576,23 @@ function mcApply(b, res) {
               '</div>';
     }
   }
+  if (b.reverse) {
+    var total = fmtMoney(res.totalFrom, b.pairs[0].valFrom);
+    document.getElementById('sumFrom').value = total;
+    html = '<div class="result"><small>Клиент отдаёт:</small><div class="big">' + total + ' ' + b.pairs[0].valFrom + '</div></div>' +
+      (res.roundIn ? '<div style="text-align:center;color:#b45f06;font-size:13px;">Округлено с ' + fmtMoney(res.roundIn.from, 'VND') + ' \u20ab: наличные донги принимаем кратно 100 000 \u20ab</div>' : '') + html;
+  }
   html += res.merge
     ? '<div style="text-align:center;color:#888;margin-top:6px;">Строк в реестре: ' + res.rows.length + ' — по одной на каждую валюту клиента</div>'
-    : '<div style="text-align:center;color:#888;margin-top:6px;">' + (b.pairs.every(function (q) { return q.valFrom === b.pairs[0].valFrom; })
+    : '<div style="text-align:center;color:#888;margin-top:6px;">' + (!b.reverse && b.pairs.every(function (q) { return q.valFrom === b.pairs[0].valFrom; })
           ? 'Всего от клиента: ' + fmtMoney(res.totalFrom, b.pairs[0].valFrom) + ' ' + b.pairs[0].valFrom + ' · ' : '') +
           'строк в реестре: ' + res.rows.length + '</div>';
   html += dayNoteHtml_(res) + '<div id="mcRowsInfo" style="margin-top:8px;display:none;"></div>';
   document.getElementById('calcResult').innerHTML = html;
-  mcDayLast = b.dayLive ? { outs: mcOuts_().join('|'), calc: mcLiveCalc } : null;
+  mcDayLast = !b.dayLive ? null : b.reverse ? { outs: '', calc: -1, from: Number(res.totalFrom) } : { outs: mcOuts_().join('|'), calc: mcLiveCalc };
 
   lastCalc = {
-    mode: 'direct', pairs: b.pairs, split: b.split, facts: !!res.facts,
+    mode: b.reverse ? 'reverse' : 'direct', pairs: b.pairs, split: b.split, facts: !!res.facts,
     valFrom: b.pairs[0].valFrom, formFrom: b.pairs[0].formFrom,
     valTo: b.pairs[0].valTo, formTo: b.pairs[0].formTo,
     sumFrom: b.split ? res.totalFrom : b.pairs[0].sumFrom,
@@ -7239,6 +7607,7 @@ function mcApply(b, res) {
     var e = document.getElementById(id);
     if (e) e.style.display = 'none';
   });
+  if (b.reverse) setupGivenBlock(lastCalc);
   var rubIdx = -1, rubSum = 0;
   for (i = 0; i < b.pairs.length; i++) {
     if (b.pairs[i].valFrom === 'RUB' && b.pairs[i].formFrom === 'безнал') {
@@ -7685,9 +8054,19 @@ function cliCopyHtml_(res) {
 
 function cliCopyTap_() { copyText(cliCopyTxt, document.getElementById('cliCopied')); }
 
+function calcDrop_() {
+  var fin = document.getElementById('finalResult');
+  if (lastCalc) lastCalc.dropped = true;
+  document.getElementById('calcResult').innerHTML = '';
+  document.getElementById('btnConfirm').style.display = 'none';
+  if (fin.querySelector('button')) fin.innerHTML = '';
+  doAddBoxSync();
+}
+
 function doCalc() {
   if (edCalc && lastCalc) edCalcKeepRub_();
   if (mcIsMulti()) { mcCalc(); return; }
+  calcDrop_();
   var payload = {
     mode: mode,
     valFrom: document.getElementById('valFrom').value,
@@ -7699,10 +8078,9 @@ function doCalc() {
   bdLiveOn = bdLivePick_();
   if (bdLiveOn) bdRubReset();
   if (usdOutGo_()) return;
-  var usdWant = usdOut_() ? parseNum(document.getElementById('sumTo').value) : 0;
-  if (usdWant % 100) {
-    var usdLow = Math.floor(usdWant / 100) * 100;
-    document.getElementById('calcResult').innerHTML = '<div class="error">Доллары выдаём кратно 100: ' + (usdLow ? fmtMoney(usdLow, 'VND') + ' или ' : '') + fmtMoney(usdLow + 100, 'VND') + '</div>';
+  var usdErr = usdOut_() ? usd100Err_(parseNum(document.getElementById('sumTo').value)) : '';
+  if (usdErr) {
+    document.getElementById('calcResult').innerHTML = '<div class="error">' + usdErr + '</div>';
     return;
   }
   var ouM = ouMain_();
@@ -7787,6 +8165,7 @@ function vndInNote_(res, was) {
 function r100MustHead_(city) { return city === 'Нячанг' ? 'Нячанг: наличные' : 'Наличные донги'; }
 
 function runCalc(payload) {
+  calcDrop_();
   var cityEl = document.getElementById('opCity');
   if (payload.city === undefined) payload.city = cityEl ? cityEl.value : '';
   if (!payload.facts && rateBonus > 0) payload.promoId = rateBonus;
@@ -8171,7 +8550,7 @@ var givenCur = '';
 var givenIsGot = false;
 
 function givenSideRev_(calc) {
-  return !!(calc && !calc.facts && !calc.pairs && calc.mode !== 'direct');
+  return !!(calc && !calc.facts && calc.mode !== 'direct');
 }
 
 function setupGivenBlock(calc) {
@@ -8189,7 +8568,9 @@ function setupGivenBlock(calc) {
     ? (calc.formFrom === 'нал' ? 'получили' : 'получили на счёт')
     : (calc.formTo === 'нал' ? 'выдали' : 'перевели');
   document.getElementById('givenTitle').innerText = givenIsGot ? 'Фактически полученная сумма' : 'Фактическая сумма выдачи';
-  document.getElementById('givenHelp').innerHTML = givenIsGot
+  document.getElementById('givenHelp').innerHTML = calc.pairs
+    ? '<b>Зачем это поле.</b> Обратный расчёт: клиент получает ровно вписанные суммы, а считается, сколько он должен отдать. Если пришло столько, сколько посчитал калькулятор, нажмите «Получили как посчитано». Если пришла другая сумма, впишите её: разница уйдёт в строку с самой большой суммой от клиента. Без этого перенести операцию в таблицу нельзя.'
+    : givenIsGot
     ? '<b>Зачем это поле.</b> Обратный расчёт: клиент получает ровно ту сумму, которую заказал, а считается сумма, которую он должен отдать. В реестр должна попасть сумма, которую мы получили на самом деле, — от неё считается доход. Если пришло ровно столько, сколько посчитал калькулятор, нажмите «Получили как посчитано». Если клиент перевёл круглее или с другой суммой, впишите фактическую. Без этого перенести операцию в таблицу нельзя.'
     : '<b>Зачем это поле.</b> Заполняется на каждой операции. В реестр должна попасть сумма, которую клиент получил на самом деле, а не расчётная. Если выдали или перевели ровно столько, сколько посчитал калькулятор, нажмите «Выдали как посчитано». Если сумма другая (не было мелких купюр, отдали круглее, округлили перевод и т. п.), впишите свою. Без этого перенести операцию в таблицу нельзя.';
   document.getElementById('givenLabel').innerText = 'Фактически ' + verb + ', ' + givenCur + ' (по расчёту ' + fmtMoney(givenPlanned, givenCur) + ')';
@@ -8207,6 +8588,10 @@ function givenHint() {
   var p = Math.pow(10, decFor(givenCur));
   var d = Math.round((v - givenPlanned) * p) / p;
   el.innerText = d === 0 ? 'Совпадает с расчётом' : ('Отличается от расчёта на ' + (d > 0 ? '+' : '−') + fmtMoney(Math.abs(d), givenCur) + ' ' + givenCur);
+  if (d !== 0 && lastCalc && lastCalc.pairs) {
+    var k = mcMaxRow_(lastCalc.pairs), pk = lastCalc.pairs[k];
+    el.innerText += ' — разница уйдёт в строку ' + (k + 1) + ' (' + pk.valTo + (pk.formTo ? ' ' + pk.formTo : '') + ')';
+  }
   givenReasonSync_(d !== 0);
 }
 
@@ -11926,6 +12311,10 @@ function resetConfirmBtn() { setConfirmBtn(edCalc ? 'Сохранить прав
 
 function collectExchange(next) {
   if (!lastCalc) return false;
+  if (lastCalc.dropped) {
+    document.getElementById('finalResult').innerHTML = '<div class="error">Последний расчёт не получился. Нажмите «Посчитать» ещё раз</div>';
+    return false;
+  }
   if (lastCalc.r100Must) {
     document.getElementById('finalResult').innerHTML = '<div class="error">' + r100MustHead_(document.getElementById('opCity').value) + ' только кратно 100 000 \u20ab. Выберите \u25bc или \u25b2 под расчётом</div>';
     return false;
@@ -11986,7 +12375,8 @@ function collectExchange(next) {
   lastCalc.actualGiven = '';
   lastCalc.actualGot = '';
   if (lastCalc.pairs) {
-    lastCalc.givenRequired = false; lastCalc.actualGiven = '';
+    if (lastCalc.mode !== 'reverse') lastCalc.givenRequired = false;
+    lastCalc.actualGiven = '';
     var mcActErr = mcActCollect();
     if (mcActErr) {
       document.getElementById('finalResult').innerHTML = '<div class="error">' + mcActErr + '</div>';
@@ -12003,6 +12393,13 @@ function collectExchange(next) {
             : 'Впишите, сколько клиент фактически получил (или нажмите «Выдали как посчитано»)')
         + '</div>';
       return false;
+    }
+    if (lastCalc.pairs) {
+      var gk = mcMaxRow_(lastCalc.pairs);
+      if (!(Number(lastCalc.pairs[gk].sumFrom) + gv - Number(lastCalc.sumFrom) > 0)) {
+        document.getElementById('finalResult').innerHTML = '<div class="error">Фактически получили меньше, чем стоят остальные выдачи: на строку ' + (gk + 1) + ' (' + lastCalc.pairs[gk].valTo + ') ничего не остаётся. Проверьте сумму или посчитайте заново</div>';
+        return false;
+      }
     }
     if (givenIsGot) lastCalc.actualGot = gv; else lastCalc.actualGiven = gv;
   }
@@ -12117,6 +12514,7 @@ function doLabel(ex) {
   var from = (ex.sumFrom !== '' && ex.sumFrom != null) ? (fmtMoney(ex.sumFrom, ex.valFrom) + ' ' + ex.valFrom) : ex.valFrom;
   if (ex.merge && ex.pairs) from = ex.pairs.map(function (p) { return fmtMoney(p.sumFrom, p.valFrom) + ' ' + p.valFrom; }).join(' + ');
   var to = (ex.sumTo !== '' && ex.sumTo != null) ? (fmtMoney(ex.sumTo, ex.valTo) + ' ' + ex.valTo) : ex.valTo;
+  if (ex.split && ex.pairs) to = ex.pairs.map(function (p) { return fmtMoney(p.sumTo, p.valTo) + ' ' + p.valTo; }).join(' + ');
   var who = [ex.courier, ex.operatorName].filter(function (x) { return x; }).join(' · ');
   return from + ' → ' + to + (who ? '  (' + who + ')' : '');
 }
@@ -12147,7 +12545,8 @@ function doRenderList() {
 function doDetailHtml(ex) {
   var bits = [];
   bits.push('Отдаёт: ' + ((ex.sumFrom !== '' && ex.sumFrom != null) ? fmtMoney(ex.sumFrom, ex.valFrom) + ' ' : '') + ex.valFrom + (ex.formFrom ? ' ' + ex.formFrom : ''));
-  bits.push('Получает: ' + ((ex.sumTo !== '' && ex.sumTo != null) ? fmtMoney(ex.sumTo, ex.valTo) + ' ' : '') + ex.valTo + (ex.formTo ? ' ' + ex.formTo : ''));
+  if (ex.split && ex.pairs) bits.push('Получает: ' + ex.pairs.map(function (p) { return fmtMoney(p.sumTo, p.valTo) + ' ' + p.valTo + (p.formTo ? ' ' + p.formTo : ''); }).join(' + '));
+  else bits.push('Получает: ' + ((ex.sumTo !== '' && ex.sumTo != null) ? fmtMoney(ex.sumTo, ex.valTo) + ' ' : '') + ex.valTo + (ex.formTo ? ' ' + ex.formTo : ''));
   if (ex.courier) bits.push('Курьер: ' + escHtml(ex.courier));
   if (ex.operatorName) bits.push('Оператор: ' + escHtml(ex.operatorName));
   if (ex.comment) bits.push('Заметка: ' + escHtml(ex.comment));
