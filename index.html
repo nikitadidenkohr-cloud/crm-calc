@@ -1305,6 +1305,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   function ocResDraw() { var b = opsEl('crmOcRes'); if (b) b.innerHTML = ocResHtml(); }
   function ocFill() {
     var r = ofc.res, g = opsEl('crmOfGive'), t = opsEl('crmOfGet');
+    if (r && r.clear && g && t) { g.value = ''; t.value = ''; window.crmDeals.offerInput(); return; }
     if (!r || !r.ok || !g || !t) return;
     g.value = r.give;
     t.value = r.must ? '' : r.get;
@@ -1319,7 +1320,13 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       ofc.busy = false;
       if (!r || r.error || !r.calc) { ofc.res = { error: (r && r.error) || 'Расчёт не загрузился' }; if (!ofc.calc) ofc.calc = { mode: 'direct', sum: '', from: '', to: '', promoId: '', pin: '' }; ocDraw(); return; }
       ofc.res = r.res;
-      if (first) { ofc.deal = deal; ofc.calc = r.calc; ofc.promos = r.promos || []; ofc.bonuses = r.bonuses || []; ofc.city = r.city || ''; ocDraw(); } else ocResDraw();
+      if (first) { ofc.deal = deal; ofc.calc = r.calc; ofc.promos = r.promos || []; ofc.bonuses = r.bonuses || []; ofc.city = r.city || ''; ocDraw(); }
+      else if (r.calc.mode !== ofc.calc.mode) {
+        clearTimeout(ofc.timer);
+        ofc.calc = r.calc;
+        ocDraw();
+        if (opsEl('crmOcSum')) opsEl('crmOcSum').focus();
+      } else ocResDraw();
       if (fill) ocFill();
     }, function (e) {
       if (seq !== ofc.seq || dlDealId !== deal) return;
@@ -1338,6 +1345,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     W.crmApp.show('calc');
     if (W.edCalc && typeof W.edCalcExit_ === 'function') W.edCalcExit_();
     if (W.savedExchanges && W.savedExchanges.length) { W.savedExchanges = []; if (typeof W.doRenderList === 'function') W.doRenderList(); }
+    if (el('valTo').value === 'USD') { el('valTo').value = 'VND'; W.onCurrencyChange('To'); }
     W.switchTab(c.mode === 'reverse' ? 'reverse' : 'direct');
     W.resetAfterConfirm(false);
     var city = el('opCity');
@@ -1370,6 +1378,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     if (num && st.offer_num && !st.test) num.value = st.offer_num;
     if (acc && st.username) acc.value = '@' + st.username;
     if (c.from && c.to && c.sum) W.doCalc();
+    else W.usdOutGo_();
   }
   function dlOfferQueued(res) {
     var deal = dlDealId, n = 0;
@@ -3738,10 +3747,15 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     return '<b>Фактическая сумма.</b><br>Обмен прошёл ровно по расчёту — нажми «' + opsEsc((tEl('givenSame') && tEl('givenSame').innerText) || 'Выдали как посчитано') + '».';
   }
   function tourMust() { return !!W.lastCalc && W.lastCalc.r100Must === true; }
+  function tourClean() {
+    if (tourSel('valTo', 'USD')) { tEl('valTo').value = 'VND'; W.onCurrencyChange('To'); }
+    W.switchTab('direct');
+    W.resetAfterConfirm(false);
+  }
   function tourFresh() {
     if (!tourS) return;
     tourS.sim = false;
-    try { W.switchTab('direct'); W.resetAfterConfirm(false); } catch (e) {}
+    try { tourClean(); } catch (e) {}
   }
   function tourOuDone() {
     return !tourModalOpen('ouModal') && tourSel('usdAgeFrom', 'старые');
@@ -4168,7 +4182,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       if (!made) return;
       if (W.lastCalc && !window.confirm('Начать обучение? Текущий расчёт в калькуляторе очистится')) return;
       window.crmApp.show('calc');
-      try { W.switchTab('direct'); W.resetAfterConfirm(false); W.savedExchanges = []; W.doRenderList(); } catch (e) {}
+      try { tourClean(); W.savedExchanges = []; W.doRenderList(); } catch (e) {}
       tourDom();
       tourSwipeHid = false;
       tourSwipeDone = false;
@@ -4549,7 +4563,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   <div class="row2">
     <div>
       <label>Валюта</label>
-      <select id="valTo" autocomplete="off" onchange="onCurrencyChange('To')">
+      <select id="valTo" autocomplete="off" onchange="onCurrencyChange('To');usdOutGo_()">
         <option value="VND">VND</option>
         <option value="RUB">RUB</option>
         <option value="USD">USD</option>
@@ -4583,6 +4597,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   <div id="usdAgeInfoTo" class="ou-info" style="display:none;"></div>
   <label id="labelSumTo">Сумма (посчитается)</label>
   <input type="text" id="sumTo" inputmode="decimal" autocomplete="off" oninput="fmtInput(this, sumDec('To'))">
+  <div id="usdOutNote" class="stale-warn" style="display:none;margin-bottom:12px;">Такие операции считаются только обратным расчётом. Уточните у клиента, сколько долларов он хочет получить</div>
   <div id="mcTo"></div>
   <div style="margin-top:10px;">
     <button type="button" id="mcAddTo" onclick="mcAdd('To')" style="background:#ECE4F3;color:#2B3E2B;border:0;border-radius:999px;padding:8px 16px;font-size:14px;font-weight:700;cursor:pointer;margin-right:6px;">+ ещё валюта</button>
@@ -6055,11 +6070,38 @@ function navSync(m) {
   }
 }
 
-function switchTab(m) {
+function usdOut_() {
+  return document.getElementById('valTo').value === 'USD' && !edCalc && !mcIsMulti() && (!bdActive() || bdLiveOn);
+}
+
+function usdOutNote_(on) {
+  var e = document.getElementById('usdOutNote'), s = document.getElementById('sumTo');
+  if (!e) return;
+  e.style.display = on ? 'block' : 'none';
+  if (!on) return;
+  (document.getElementById('opCity').value ? s : document.getElementById('calcModeSwitch')).insertAdjacentElement('afterend', e);
+  s.focus();
+}
+
+function usdOutGo_() {
+  usdOutNote_(false);
+  if (mode !== 'direct' || !usdOut_()) return false;
+  switchTab('reverse', true);
+  document.getElementById('sumFrom').value = '';
+  document.getElementById('sumTo').value = '';
+  usdOutNote_(true);
+  return true;
+}
+
+function switchTab(m, keep) {
   if (edCalc && m !== 'direct' && m !== 'reverse') edCalcExit_();
   var ids = { direct: 'modeDirect', reverse: 'modeReverse', rates: 'tabRates', withdraw: 'tabWithdraw', edit: 'tabEdit', cash: 'tabCash', raif: 'tabRaif', review: 'tabReview', zp: 'tabZp' };
   var allowedOther = role === 'senior' ? ['edit', 'cash2', 'cash', 'rates', 'review', 'done'] : (role === 'owner' ? ['treas', 'cash2', 'withdraw', 'edit', 'review', 'raif', 'tailsrun', 'adj', 'rbonus', 'feem', 'cmov', 'reopen', 'resolve', 'rates', 'zp', 'done'] : ['rates', 'cash2', 'done', 'review']);
   if (m !== 'direct' && m !== 'reverse' && allowedOther.indexOf(m) === -1) m = 'direct';
+  if (m === 'direct' && usdOut_()) {
+    if (document.getElementById('calcPanel').style.display !== 'none') { if (!usdOutGo_()) usdOutNote_(true); return; }
+    m = 'reverse';
+  }
   for (var k in ids) { var te = document.getElementById(ids[k]); if (te) te.classList.toggle('active', m === k); }
   navSync(m);
   document.getElementById('calcPanel').style.display = (m === 'direct' || m === 'reverse') ? 'block' : 'none';
@@ -6086,6 +6128,8 @@ function switchTab(m) {
   if (m === 'treas') { if (navTreas_()) window.crmTreas.open(); return; }
 
   mode = m;
+  usdOutNote_(false);
+  if (keep) lastCalc = null;
   rbSync();
   document.getElementById('labelSumFrom').innerText = m === 'direct' ? 'Сумма' : 'Сумма (посчитается)';
   document.getElementById('labelSumTo').innerText = m === 'direct' ? 'Сумма (посчитается)' : 'Сумма';
@@ -6094,12 +6138,12 @@ function switchTab(m) {
   document.getElementById('extraFields').style.display = 'none';
   document.getElementById('cashFxCard').style.display = 'none';
   document.getElementById('rubCard').style.display = 'none';
-  selfReset_();
+  selfReset_(keep);
   document.getElementById('btnConfirm').style.display = 'none';
   document.getElementById('finalResult').innerHTML = '';
   if (edCalc) { edCalc.dirty = true; cityEcho(); return; }
   var oc = document.getElementById('opCity');
-  if (oc) oc.value = '';
+  if (oc && !keep) oc.value = '';
   cityEcho();
 }
 
@@ -6358,6 +6402,7 @@ function mcRowHtml(side, i) {
 
 function mcAdd(side) {
   if (mcN[side] >= MC_MAX) return;
+  var usdBack = mode === 'reverse' && usdOut_();
   var i = ++mcN[side];
   var d = document.createElement('div');
   d.id = 'mcRow' + side + i;
@@ -6374,6 +6419,7 @@ function mcAdd(side) {
   mcCurrency(side, i);
   mcSync();
   bdSyncLabels();
+  if (usdBack) switchTab('direct', true);
 }
 
 function mcRemove(side) {
@@ -6385,6 +6431,7 @@ function mcRemove(side) {
   mcExtraReset();
   mcSync();
   mcBanSync();
+  usdOutGo_();
 }
 
 function mcSync() {
@@ -6652,8 +6699,8 @@ function selfCollect_(calc) {
   }
   return '';
 }
-function selfReset_() {
-  ['selfRub', 'selfVnd'].forEach(function (id) { var e = document.getElementById(id); if (e) e.value = ''; });
+function selfReset_(keep) {
+  if (!keep) ['selfRub', 'selfVnd'].forEach(function (id) { var e = document.getElementById(id); if (e) e.value = ''; });
   var box = document.getElementById('selfHintBox'); if (box) box.innerHTML = '';
   var card = document.getElementById('selfCard'); if (card) card.style.display = 'none';
   var rubCard = document.getElementById('rubCard'); if (rubCard) rubCard.removeAttribute('data-self-hidden');
@@ -7651,6 +7698,13 @@ function doCalc() {
 
   bdLiveOn = bdLivePick_();
   if (bdLiveOn) bdRubReset();
+  if (usdOutGo_()) return;
+  var usdWant = usdOut_() ? parseNum(document.getElementById('sumTo').value) : 0;
+  if (usdWant % 100) {
+    var usdLow = Math.floor(usdWant / 100) * 100;
+    document.getElementById('calcResult').innerHTML = '<div class="error">Доллары выдаём кратно 100: ' + (usdLow ? fmtMoney(usdLow, 'VND') + ' или ' : '') + fmtMoney(usdLow + 100, 'VND') + '</div>';
+    return;
+  }
   var ouM = ouMain_();
   if (ouM) {
     if (!(ouM.price > 0) && (!bdActive() || bdLiveOn)) { ouOpen(ouM.key, doCalc); return; }
