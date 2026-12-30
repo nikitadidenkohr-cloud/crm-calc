@@ -5894,13 +5894,45 @@ function applyRole(r, pin) {
   buildNav();
   switchTab(r === 'owner' ? 'raif' : 'direct');
 }
+function opJunior_() { return !(seniorPin || ownerPin); }
+function opToday_() { return opJunior_() ? new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10) : dayKeyLocal(new Date()); }
+
 function opDateMount() {
-  var card = document.getElementById('opDateCard');
+  var card = document.getElementById('opDateCard'), host = document.getElementById('opDateCal');
   if (!card) return;
-  if (!(seniorPin || ownerPin)) { card.style.display = 'none'; return; }
   card.style.display = 'block';
-  calMount('opDateCal', dayKeyLocal(new Date()), opDateChanged);
-  opDateChanged(dayKeyLocal(new Date()));
+  document.querySelector('#opNumBackBtns button').style.display = opJunior_() ? 'none' : '';
+  if (opJunior_()) {
+    card.querySelector('.help').innerHTML = '<b>Зачем это поле.</b> Обычно обмен записывается сегодняшним днём, и менять ничего не нужно. ' +
+      'Если обмен был вчера, например поздно вечером или ночью, выберите вчера и впишите номер заявки из канала. Знаете обе суммы — впишите их как были.' +
+      (window.CRM_CONFIG ? ' Не знаете выдачу — оставьте её пустой: посчитаем по курсу того дня.' : '') +
+      ' Более ранний день внесёт старший оператор или владелец.';
+    host.className = '';
+    host._key = '';
+    host.innerHTML = '<select aria-label="Дата операции" onchange="opDayPick_(this)"></select>';
+    opDayFill_();
+  } else calMount(host, opToday_(), opDateChanged);
+  opDateChanged(opToday_());
+}
+
+function opDayFill_() {
+  var sel = document.querySelector('#opDateCal select');
+  if (sel && !(sel.options[0] && sel.options[0].value === opToday_())) fillDaySelect(sel, 2, calValue('opDateCal'), opToday_());
+}
+function opDayPick_(sel) {
+  document.getElementById('opDateCal')._key = sel.selectedIndex ? sel.value : '';
+  opDayFill_();
+  opDateChanged(calValue('opDateCal') || opToday_());
+}
+if (typeof setInterval === 'function') setInterval(opDayFill_, 15000);
+
+function opClean_(res) {
+  if (!opJunior_() || !res) return;
+  [res].concat(res.rows || []).forEach(function (x) {
+    if (/процент/i.test(x.dayNote)) x.dayNote = 'Посчитано по курсу за ' + dayLabelLocal(opDateValue());
+    if (/процент/i.test(x.dayCheck)) x.dayCheck = 'Проверьте суммы: курсом за этот день они не подтверждены';
+    x.priceUnknown = '';
+  });
 }
 
 function bdActive() { return edCalc ? mcIsMulti() : opDateValue() !== ''; }
@@ -5946,8 +5978,9 @@ function opDateChanged(key) {
   var w = document.getElementById('opDateWarn');
   bdSyncLabels();
   if (!w) return;
-  if (key === dayKeyLocal(new Date())) { w.style.display = 'none'; w.innerText = ''; return; }
+  if (key === opToday_()) { w.style.display = 'none'; w.innerText = ''; return; }
   w.style.display = 'block';
+  if (opJunior_()) { w.innerText = 'Обмен запишется за ' + dayLabelLocal(key) + ', а не сегодняшним днём.'; return; }
   w.innerText = 'Операция за ' + dayLabelLocal(key) + '. Хвост будет рассчитан по курсу этого дня и попадёт в следующее закрытие кассы. Если донги уже выдавались в составе старого вывода — проверьте его сумму.';
 }
 
@@ -5955,7 +5988,7 @@ function backNumberAction(action) {
   var city = document.getElementById('opCity').value, date = opDateValue();
   var input = document.getElementById('opNumManual'), raw = input.value;
   var msg = document.getElementById('backNumberMsg'), parents = document.getElementById('backParents');
-  var pin = seniorPin || ownerPin;
+  var pin = appPin();
   function current() { return date === opDateValue() && city === document.getElementById('opCity').value && raw === input.value; }
   function show(error) { msg.textContent = String(error.message || error); }
   msg.textContent = 'Загрузка…';
@@ -5986,7 +6019,7 @@ function opDateValue() {
   var card = document.getElementById('opDateCard');
   if (!card || card.style.display === 'none') return '';
   var k = calValue('opDateCal');
-  return (!k || k === dayKeyLocal(new Date())) ? '' : k;
+  return (!k || k === opToday_()) ? '' : k;
 }
 var bdLastDate = '';
 var bdLiveOn = false, bdLast = null, mcLiveOn = false, mcLiveCalc = -1, mcDayLast = null;
@@ -6102,10 +6135,7 @@ function resetAfterConfirm(keepDate) {
   btnSet('btnCalc', 'Посчитать', '', false);
   if (!keepDate) {
     var card = document.getElementById('opDateCard');
-    if (card && card.style.display !== 'none') {
-      calMount('opDateCal', dayKeyLocal(new Date()), opDateChanged);
-      opDateChanged(dayKeyLocal(new Date()));
-    }
+    if (card && card.style.display !== 'none') opDateMount();
   }
   window.scrollTo(0, 0);
 }
@@ -6470,12 +6500,11 @@ function switchTab(m, keep) {
   document.getElementById('labelSumFrom').innerText = m === 'direct' ? 'Сумма' : 'Сумма (посчитается)';
   document.getElementById('labelSumTo').innerText = m === 'direct' ? 'Сумма (посчитается)' : 'Сумма';
   bdSyncLabels();
-  document.getElementById('calcResult').innerHTML = '';
+  calcDrop_();
   document.getElementById('extraFields').style.display = 'none';
   document.getElementById('cashFxCard').style.display = 'none';
   document.getElementById('rubCard').style.display = 'none';
   selfReset_(keep);
-  document.getElementById('btnConfirm').style.display = 'none';
   document.getElementById('finalResult').innerHTML = '';
   if (edCalc) { edCalc.dirty = true; cityEcho(); return; }
   var oc = document.getElementById('opCity');
@@ -7362,8 +7391,11 @@ function mcSend(b) {
   out.innerHTML = '';
   mcLastB = b;
   btnSet('btnCalc', 'Считаю...', 'busy', true);
+  var sig = calcSig_();
   gsRun()
     .withSuccessHandler(function (res) {
+      if (calcLate_(sig)) return;
+      opClean_(res);
       if (res.error) {
         out.innerHTML = '<div class="error">' + escHtml(res.error) + '</div>';
         btnSet('btnCalc', 'Не рассчитано. Повторить', 'fail', false, 'Посчитать', 3500);
@@ -7446,7 +7478,9 @@ function mcRoDone(row, ro) {
     return;
   }
   mcRoQueue.shift();
-  if (mcRoQueue.length) mcRoNext(); else mcRoRender();
+  if (mcRoQueue.length) mcRoNext();
+  else if (ro && lastCalc && !lastCalc.facts) mcResend_();
+  else mcRoRender();
 }
 
 function mcRoRender() {
@@ -7622,6 +7656,7 @@ function mcApply(b, res) {
   selfSync(lastCalc);
   resetConfirmBtn();
   document.getElementById('extraFields').style.display = 'block';
+  calcSig = calcSig_();
   document.getElementById('btnConfirm').style.display = lastCalc.r100Must ? 'none' : 'block';
   if (typeof doAddBoxSync==='function') doAddBoxSync();
   mcRoRender();
@@ -7835,6 +7870,7 @@ function bdRubCalcHint() {
   var r = bdRubRead_();
   if (el) el.innerText = r.rate ? 'Курс по операции: ' + fmtMoney(r.rate, 'RATE') + ' ₽ за USDT' : '';
   var showErr = !r.hint && r.error && !r.noUsdt && (r.crypto || r.card);
+  if (opJunior_() && /хвост|доход/i.test(r.hint)) r.hint = '';
   if (h) { h.innerText = r.hint || (showErr ? r.error : ''); h.style.color = showErr ? '#b00020' : '#274e13'; }
 }
 
@@ -7935,11 +7971,12 @@ function rbSync() {
 function rbPick() {
   var sel = document.getElementById('promoSel');
   rateBonus = sel && sel.value ? Number(sel.value) : 0;
+  rbPicks++;
   if (lastCalc) {
+    calcDrop_();
     var pr = promoList.filter(function (p) { return p.id === rateBonus; })[0];
     document.getElementById('calcResult').innerHTML = '<div style="text-align:center;color:#2a4d8f;font-size:13px;">' +
       (pr ? 'Акция ' + escHtml(pr.code + ' «' + pr.name + '»') + '. Нажмите «Посчитать», чтобы пересчитать' : 'Акция снята. Нажмите «Посчитать», чтобы пересчитать') + '</div>';
-    document.getElementById('btnConfirm').style.display = 'none';
   }
 }
 
@@ -8063,6 +8100,28 @@ function calcDrop_() {
   doAddBoxSync();
 }
 
+var calcSig = '', rbPicks = 0;
+function calcSig_() {
+  var out = [mode, document.getElementById('opCity').value, calValue('opDateCal'), edCalc ? edCalc.dateSel : '', rbPicks];
+  ['From', 'To'].forEach(function (side) {
+    for (var i = 1; i <= mcN[side]; i++) {
+      var f = mcField(side, i), k = ouKey_(side, i);
+      out.push(side, f.val, f.form, f.sum, f.calc, ouIsOld_(k) ? ouPrice[k] || 0 : '');
+    }
+  });
+  return out.join('|');
+}
+function calcCheck_() {
+  if (lastCalc && !lastCalc.dropped && calcSig !== calcSig_()) calcDrop_();
+}
+function calcLate_(sig) {
+  if (sig === calcSig_()) return false;
+  document.getElementById('calcResult').innerHTML = '<div class="error">Данные изменились, пока шёл расчёт. Нажмите «Посчитать» ещё раз</div>';
+  btnSet('btnCalc', 'Посчитать', '', false);
+  return true;
+}
+['input', 'change', 'click'].forEach(function (t) { document.addEventListener(t, calcCheck_); });
+
 function doCalc() {
   if (edCalc && lastCalc) edCalcKeepRub_();
   if (mcIsMulti()) { mcCalc(); return; }
@@ -8178,9 +8237,12 @@ function runCalc(payload) {
   var vndWas = vndInFix_(payload);
   document.getElementById('calcResult').innerHTML = '';
   btnSet('btnCalc', 'Считаю...', 'busy', true);
+  var sig = calcSig_();
 
   gsRun()
     .withSuccessHandler(function(res) {
+      if (calcLate_(sig)) return;
+      opClean_(res);
       if (res.needOldUsd) {
         btnSet('btnCalc', 'Посчитать', '', false);
         ouOpen(res.side === 'gets' ? 'To' : 'From', doCalc);
@@ -8301,6 +8363,7 @@ function runCalc(payload) {
       resetConfirmBtn();
 
       document.getElementById('extraFields').style.display = 'block';
+      calcSig = calcSig_();
       document.getElementById('btnConfirm').style.display = r100Must ? 'none' : 'block';
       lastCalc.r100Must = r100Must;
       vndInNote_(res, vndWas);
@@ -12311,6 +12374,7 @@ function resetConfirmBtn() { setConfirmBtn(edCalc ? 'Сохранить прав
 
 function collectExchange(next) {
   if (!lastCalc) return false;
+  calcCheck_();
   if (lastCalc.dropped) {
     document.getElementById('finalResult').innerHTML = '<div class="error">Последний расчёт не получился. Нажмите «Посчитать» ещё раз</div>';
     return false;
@@ -12628,7 +12692,7 @@ function doConfirm(allowDuplicate) {
         '<div style="text-align:center;color:#274e13;font-size:15px;margin-top:6px;">' + escHtml(info) + '</div>';
       savedExchanges = [];
       doRenderList();
-      if (res.backDate) { bdOpen(res); return; }
+      if (res.backDate && !opJunior_()) { bdOpen(res); return; }
       setTimeout(function () { resetAfterConfirm(false); }, res.note ? 9000 : 1500);
     })
     .withFailureHandler(function(err) {
