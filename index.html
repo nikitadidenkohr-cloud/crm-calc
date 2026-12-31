@@ -1125,6 +1125,48 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     h += rvBlock(ex.review, 'd', ex.bonusPending);
     return h;
   }
+  var DL_AUTO = { review: ['Просьба об отзыве', 'просьба об отзыве'], group: ['Приглашение в группу', 'приглашение в группу'] };
+  var dlAuto = { deal: null, d: {}, member: false, at: 0, busy: false }, dlAutoSeq = 0;
+  function dlAutoLeft() { return (dlAuto.d.left || 0) - Math.floor((Date.now() - dlAuto.at) / 1000); }
+  function dlAutoHtml() {
+    var d = dlAuto.d, wait = d.state === 'wait', left = dlAutoLeft(), later = wait && /^клиент /.test(d.why || ''), go = [], h = '';
+    if (!d.state) return '';
+    var rows = (d.items || []).map(function (x) {
+      var why = x.why || (wait && x.kind === 'group' && dlAuto.member ? 'уже в группе' : '');
+      if (wait && !x.sent && !why) go.push(DL_AUTO[x.kind][1]);
+      if (wait && !x.sent && !why && !d.why) return '';
+      return '<div style="margin-top:6px;">' + DL_AUTO[x.kind][0] + (x.sent ? tplWas(x.sent) : (why ? ' — ' + opsEsc(why) : '') +
+        (x.tplId && !/^(уже|отзыв уже)/.test(why) && !/^обмен (аннул|в сделке)/.test(d.why || '') ? ' <button type="button" style="width:auto;margin:0 0 0 6px;padding:4px 10px;font-size:13px;background:#fff;color:#0d47a1;" onclick="crmTpl.quick(\'' + opsEsc(x.tplId) + '\')">Отправить</button>' : '')) + '</div>';
+    }).join('');
+    if (d.state === 'off') h = 'Само не уйдёт: ' + opsEsc((d.who || 'менеджер') + ' — «Не отправлять»');
+    else if (d.why) h = (later ? 'Пока не уйдёт: ' : wait ? 'Само не уйдёт: ' : 'Само не ушло: ') + opsEsc(d.why);
+    else if (wait && go.length) h = (left > 0 ? 'Через ' + Math.ceil(left / 60) + ' мин уйдёт ' : left > -90 ? 'Сейчас уйдёт ' : 'Сервер Telegram не на связи, пробуем до ' + opsEsc(d.until) + '. Уйдёт ') + go.join(' и ');
+    return '<div style="border:1px solid #90caf9;background:#e3f2fd;color:#0d47a1;border-radius:8px;padding:8px 10px;margin:10px 0 0;font-size:13px;">' +
+      (h ? '<b>' + h + '</b>' : '') + rows +
+      (wait && go.length && (!d.why || later) ? '<button type="button" id="crmDlAutoOff" style="width:auto;margin:8px 0 0;padding:6px 12px;background:#fff;color:#b71c1c;" onclick="crmTpl.autoOff()">Не отправлять</button>' : '') +
+      '<div id="crmDlAutoMsg" style="color:#c62828;"></div></div>';
+  }
+  function dlAutoDraw() { var b = opsEl('crmDlAuto'); if (b) b.innerHTML = dlAutoHtml(); }
+  function dlAutoAsk(off) {
+    var deal = dlDealId, n = 0, b = opsEl('crmDlAutoOff');
+    if ((dlAuto.busy && !off) || dlAuto.deal !== deal || !dlAuto.d.state) return;
+    n = ++dlAutoSeq;
+    dlAuto.busy = true;
+    if (off && b) b.disabled = true;
+    var done = function (r, err) {
+      if (dlAuto.deal !== deal || n !== dlAutoSeq) return;
+      dlAuto.busy = false;
+      if (r && r.items) { dlAuto.d = r; dlAuto.at = Date.now(); dlAutoDraw(); }
+      var m = opsEl('crmDlAutoMsg');
+      if (off && !r && opsEl('crmDlAutoOff')) opsEl('crmDlAutoOff').disabled = false;
+      if (m && off) m.textContent = r && r.late ? 'Уже поздно: обновил карточку' : (r && !r.error ? '' : 'Не получилось: ' + ((r && r.error) || err || 'нет ответа'));
+    };
+    crmFetch('/crm/tpl/auto', { id: deal, off: !!off }, 'POST', function (r) { done(r); }, function (e) { done(null, String((e && e.message) || e)); });
+  }
+  if (typeof setInterval === 'function') setInterval(function () {
+    if (document.hidden || dlAuto.d.state !== 'wait' || dlAuto.deal !== dlDealId || !opsEl('crmDlAuto')) return;
+    if (dlAutoLeft() <= 0 && Date.now() - dlAuto.at > 45000) dlAutoAsk(); else if (!dlAuto.busy) dlAutoDraw();
+  }, 20000);
   function blkPlaque(b, id) {
     return '<div style="border:2px solid #d32f2f;background:#ffebee;color:#b71c1c;border-radius:8px;padding:8px 10px;margin:8px 0;font-size:13px;">🚫 <b>Клиент заблокирован.</b> Бот молчит, сообщения не уходят.' +
       '<div style="margin-top:4px;">Причина: ' + opsEsc(b.reason) + '</div><div style="opacity:.8;">' + opsEsc([b.by, b.at].filter(Boolean).join(' · ')) + '</div>' +
@@ -1185,6 +1227,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       });
     }
     var ex = res.extra || {};
+    dlAuto = { deal: dlDealId, d: ex.auto || {}, member: ex.inGroup === true, at: Date.now(), busy: false };
     var otherCity = ex.cityOther !== null && ex.cityOther !== undefined;
     var cityTxt = otherCity ? 'другой город' + (ex.cityOther ? ': ' + ex.cityOther : '') + ' (ведёт Дананг, без курьера)' : sv.city;
     var svRows = [['Город', cityTxt], ['Направление', sv.direction === 'give' ? 'клиент называет сумму, которую отдаёт' : (sv.direction === 'receive' ? 'клиент называет сумму, которую хочет получить' : '')],
@@ -1220,6 +1263,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       '<button type="button" class="btn-calc" style="width:auto;margin:0;padding:8px 12px;" onclick="crmDeals.opLink()">Привязать</button></div>' +
       '<div id="crmDlOpMsg" style="margin-top:2px;"></div>' +
       '<div class="help" style="margin-top:2px;">Нужно только для старых сделок и исключений: операция с номером заявки привязывается сама. Очистите поле и нажмите «Привязать», чтобы отвязать.</div></details>' +
+      '<div id="crmDlAuto">' + dlAutoHtml() + '</div>' +
       dlAfterBlock(ex) +
       '<h3 style="margin:12px 0 4px;">Статус</h3>' +
       (res.scheduledAt ? '<div style="border:1px solid #90caf9;background:#e3f2fd;color:#0d47a1;border-radius:8px;padding:8px 10px;margin:8px 0;font-size:13px;">📅 Запланированный обмен: <b>' + opsEsc(res.scheduledAt) + '</b>' + (res.scheduledText ? '<div style="margin-top:4px;color:#333;">Первое сообщение: ' + opsEsc(res.scheduledText) + '</div>' : '<div style="margin-top:4px;color:#555;">Первым сообщением уйдёт шаблон</div>') + '</div>' : '') +
@@ -1232,6 +1276,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       '<div class="card dl-chat"><h3 style="margin:0 0 6px;">Переписка</h3>' +
       '<div id="crmDlChat" style="max-height:55vh;overflow-y:auto;">' + (chatSt.deal === dlDealId && chatSt.data ? chatBubbles(chatSt.data) : (msgs || '<div class="help">Сообщений пока нет</div>')) + '</div>' +
       '<div id="crmChReply" style="display:none;"></div><div id="crmChFileInfo" style="display:none;"></div>' +
+      '<button type="button" id="crmTplBtn" style="width:auto;align-self:flex-start;margin:8px 0 0;padding:6px 14px;background:#eee;color:#333;" onclick="crmTpl.panel()">Шаблоны</button>' +
       '<div style="display:flex;gap:6px;align-items:flex-end;margin-top:8px;">' +
       '<span title="Прикрепить" onclick="crmChat.panel(\'attach\')" style="flex:none;font-size:22px;cursor:pointer;padding:6px 2px;">📎</span>' +
       '<input type="file" id="crmChFile" accept="image/*,video/*" multiple style="display:none;" onchange="crmChat.pick(this,\'media\')">' +
@@ -1814,7 +1859,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   }
   function chatLoadMedia() {
     if (typeof document === 'undefined' || !document.querySelectorAll) return;
-    var nodes = document.querySelectorAll('#crmDlChat [data-mpath]');
+    var nodes = document.querySelectorAll('[data-mpath]');
     Array.prototype.forEach.call(nodes, function (el) {
       var path = el.getAttribute('data-mpath'), c = chatSt.urls[path];
       if (c && Date.now() - c.at < 600000) { chatMediaFill(el, c.url); return; }
@@ -1918,9 +1963,157 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     if (chatSt.panel === 'attach') box.innerHTML = chatAttachHtml();
     else if (chatSt.panel === 'geo') { box.innerHTML = chatGeoHtml(); chatMapInit(); }
     else if (chatSt.panel === 'contact') box.innerHTML = chatContactHtml();
+    else if (chatSt.panel === 'tpl') { box.innerHTML = '<div id="crmTplBox" style="border:1px solid #ddd;border-radius:12px;margin-top:6px;background:#fff;overflow:hidden;"></div>'; tplDraw(); }
     else box.innerHTML = chatSmileHtml();
     if (box.scrollIntoView && !pcOn) { box.style.scrollMarginBottom = '80px'; box.scrollIntoView({ block: 'nearest' }); }
   }
+  var TPL_GROUPS = ['Начало', 'Расчёт', 'Перед заявкой', 'Оплата', 'Закрытие', 'Возражения и сомнения', 'Реквизиты'];
+  var tplSt = { rev: '', list: [], info: null, deal: null, err: '', q: '', open: '', req: '', key: '', busy: false };
+  function tplText(t) {
+    return opsEsc(t).replace(/\[([^\[\]]+)\]\((https?:\/\/[^\s()]+)\)|https?:\/\/[^\s<]+/g, function (m, label, url) {
+      return '<a href="' + (url || m) + '" target="_blank" rel="noopener">' + (label || m) + '</a>';
+    });
+  }
+  function tplNorm(t) { return String(t || '').toLowerCase().replace(/ё/g, 'е'); }
+  function tplFind(id) { return tplSt.list.filter(function (t) { return t.id === id; })[0]; }
+  function tplReqs(t) { return ((tplSt.info && tplSt.info.reqs) || []).filter(function (r) { return r.req === t.req; }); }
+  function tplStop(t) {
+    if (t.req && !tplReqs(t).length) return 'Нет активного адреса. Внести: Кабинет → «Заявки и реквизиты»';
+    if (!t.on) return 'Текст не вписан. Внести: Кабинет → «Шаблоны»';
+    if (t.grp === 'Реквизиты' && tplSt.info.hold) return 'Клиент на проверке безопасности: реквизиты не отправляем, пока не отметите «Проверен»';
+    return '';
+  }
+  function tplNoPic(t) { return t.parts.some(function (x) { return x.pic && !x.img; }); }
+  function tplWas(w) {
+    if (!w) return '';
+    var bad = w.failed || w.wait, by = opsEsc(w.at + (w.who ? ' · ' + w.who : ''));
+    return '<div style="font-size:12px;color:' + (bad ? '#c62828' : '#2e7d32') + ';">' + (w.failed ? '⚠️ ушло не всё: ' + by : (w.wait ? '⚠️ отправка не подтвердилась: ' + by : '✓ отправлено ' + by)) + '</div>';
+  }
+  function tplRows() {
+    var q = tplNorm(tplSt.q).replace(/^\s*\/?|\s+$/g, ''), city = tplSt.info.city;
+    var list = tplSt.list.filter(function (t) {
+      return (!t.city || t.city === city) && (!q || tplNorm([t.cmd, t.hint, t.grp].concat(t.parts.map(function (x) { return x.text; })).join('\n')).indexOf(q) >= 0);
+    });
+    return TPL_GROUPS.map(function (g) {
+      var rows = list.filter(function (t) { return t.grp === g; }).map(function (t) {
+        var stop = tplStop(t);
+        return '<div onclick="crmTpl.open(\'' + opsEsc(t.id) + '\')" style="padding:9px 10px;cursor:pointer;border-top:1px solid #eee;' + (stop ? 'opacity:.6;' : '') + '">' +
+          '<div style="font-size:15px;"><b>/' + opsEsc(t.cmd) + '</b>' + (tplNoPic(t) ? ' <span style="font-size:12px;color:#b45f06;">нет картинки</span>' : '') + '</div>' +
+          (t.hint ? '<div style="font-size:12px;color:#777;">' + opsEsc(t.hint) + '</div>' : '') +
+          (stop ? '<div style="font-size:12px;color:#c62828;">' + opsEsc(stop) + '</div>' : '') + tplWas(tplSt.info.sent[t.id]) + '</div>';
+      }).join('');
+      return rows ? '<div style="font-size:12px;font-weight:700;color:#8a8f98;padding:10px 10px 4px;">' + g + '</div>' + rows : '';
+    }).join('') || '<div class="help" style="padding:10px;">Ничего не нашлось</div>';
+  }
+  function tplOneHtml(t) {
+    var reqs = t.req ? tplReqs(t) : [], stop = tplStop(t), grey = 'background:#eee;color:#333;';
+    var val = reqs.filter(function (r) { return r.id === tplSt.req; })[0];
+    return '<div style="padding:10px;"><button type="button" style="width:auto;margin:0 0 8px;padding:6px 12px;' + grey + '" onclick="crmTpl.open(\'\')">← Все шаблоны</button>' +
+      '<div style="font-size:15px;"><b>/' + opsEsc(t.cmd) + '</b></div><div style="font-size:12px;color:#777;">' + opsEsc(t.hint) + '</div>' + tplWas(tplSt.info.sent[t.id]) +
+      (reqs.length > 1 ? '<label style="margin-top:6px;">Какой отправить</label><select id="crmTplReq" onchange="crmTpl.pickReq(this.value)"><option value="">— выберите</option>' + reqs.map(function (r) {
+        return '<option value="' + opsEsc(r.id) + '"' + (r.id === tplSt.req ? ' selected' : '') + '>' + opsEsc(r.value) + '</option>';
+      }).join('') + '</select>' : '') +
+      '<div style="max-height:45vh;overflow-y:auto;">' + t.parts.map(function (x) {
+        var body = x.req ? (val ? opsEsc(val.value) : '<span style="color:#999;">адрес из «Заявки и реквизиты»</span>') : tplText(x.text);
+        return '<div style="background:#dcedc8;border-radius:10px;padding:6px 10px;margin:6px 0;font-size:14px;white-space:pre-wrap;word-break:break-word;">' +
+          (x.img ? chatMediaHtml({ type: 'photo', path: x.img }) : (x.pic ? '<div style="font-size:12px;color:#b45f06;">нет картинки: уйдёт только текст</div>' : '')) + body + '</div>';
+      }).join('') + '</div>' +
+      (stop ? '<div style="font-size:13px;color:#c62828;">' + opsEsc(stop) + '</div>' : '') +
+      '<div style="display:flex;gap:6px;margin-top:6px;"><button type="button" class="btn-calc" id="crmTplSend" style="flex:1;margin:0;" onclick="crmTpl.send()"' + (stop || tplSt.busy || (t.req && !val) ? ' disabled' : '') + '>Отправить</button>' +
+      (t.parts.length === 1 && !t.parts[0].img && t.grp !== 'Реквизиты' ? '<button type="button" style="flex:1;margin:0;' + grey + '" onclick="crmTpl.toField()">В поле ввода</button>' : '') + '</div>' +
+      '<div id="crmTplMsg" style="font-size:13px;margin-top:4px;"></div></div>';
+  }
+  function tplNote(t, bad) { var m = opsEl('crmTplMsg'); if (m) { m.style.color = bad ? '#c62828' : '#2e7d32'; m.textContent = t || ''; } }
+  function tplDraw() {
+    var box = opsEl('crmTplBox');
+    if (!box) return;
+    if (tplSt.deal !== dlDealId || !tplSt.info) { box.innerHTML = '<div class="help" style="padding:10px;">' + (tplSt.err ? opsEsc(tplSt.err) : 'Загружаю шаблоны…') + '</div>'; return; }
+    var t = tplSt.open && tplFind(tplSt.open);
+    if (t) { box.innerHTML = tplOneHtml(t); chatLoadMedia(); return; }
+    box.innerHTML = '<div style="padding:8px 10px;"><input type="text" id="crmTplQ" placeholder="Поиск: команда или слово из текста" value="' + opsEsc(tplSt.q) + '" oninput="crmTpl.find(this.value)" style="width:100%;box-sizing:border-box;margin:0;"></div>' +
+      '<div id="crmTplRows" style="max-height:45vh;overflow-y:auto;">' + tplRows() + '</div>';
+  }
+  function tplPost(t, again) {
+    var deal = dlDealId;
+    tplSt.busy = true;
+    tplDraw();
+    tplNote('Отправляю…');
+    crmFetch('/crm/tpl/send', { id: deal, tplId: t.id, key: tplSt.key, reqId: t.req ? tplSt.req : '', again: again }, 'POST', function (r) {
+      tplSt.busy = false;
+      if (dlDealId !== deal) return;
+      tplDraw();
+      if (r && r.needAgain) {
+        tplSt.info.sent[t.id] = r.sent;
+        tplDraw();
+        if (window.confirm(tplAgain(r.sent))) tplPost(t, true);
+        return;
+      }
+      if (!r || r.error) { tplNote((r && r.error) || 'Нет ответа', true); return; }
+      chatSt.panel = '';
+      chatPanelSync();
+      var m = opsEl('crmDlSendMsg');
+      if (m) { m.style.color = r.warn || r.note ? '#c62828' : '#2e7d32'; m.textContent = r.warn || r.note || 'Шаблон /' + t.cmd + ' отправляется'; }
+      window.crmChat.load(true);
+      dlAutoAsk();
+    }, function (e) {
+      tplSt.busy = false;
+      if (dlDealId !== deal) return;
+      tplDraw();
+      tplNote('Ответ не пришёл: ' + String((e && e.message) || e) + '. Нажмите «Отправить» ещё раз — второй раз шаблон не уйдёт', true);
+    });
+  }
+  function tplAgain(w) {
+    return (w.failed || w.wait ? 'Этот шаблон уже отправляли ' + w.at + ', но он мог не дойти. Проверьте переписку.' : 'Этот шаблон уже отправляли в этой сделке: ' + w.at + '.') + ' Отправить ещё раз?';
+  }
+  window.crmTpl = {
+    quick: function (id) { if (chatSt.panel === 'tpl') window.crmTpl.open(id); else window.crmTpl.panel(id); },
+    autoOff: function () { dlAutoAsk(true); },
+    panel: function (id) {
+      var deal = dlDealId;
+      window.crmChat.panel('tpl');
+      if (chatSt.panel !== 'tpl') return;
+      tplSt.deal = null;
+      tplSt.info = null;
+      tplSt.err = tplSt.q = tplSt.open = '';
+      tplDraw();
+      crmFetch('/crm/tpl', { id: deal, rev: tplSt.rev }, 'POST', function (r) {
+        if (dlDealId !== deal) return;
+        tplSt.deal = deal;
+        if (!r || r.error) { tplSt.err = (r && r.error) || 'Шаблоны не загрузились'; tplDraw(); return; }
+        if (r.list) { tplSt.list = r.list; tplSt.rev = r.rev; }
+        tplSt.info = r;
+        if (id) window.crmTpl.open(id); else tplDraw();
+      }, function (e) { if (dlDealId === deal) { tplSt.err = 'Шаблоны не загрузились: ' + String((e && e.message) || e); tplDraw(); } });
+    },
+    find: function (q) { tplSt.q = String(q || ''); var b = opsEl('crmTplRows'); if (b) b.innerHTML = tplRows(); },
+    open: function (id) {
+      var t = tplFind(id), reqs = t && t.req ? tplReqs(t) : [];
+      if (tplSt.busy) return;
+      tplSt.open = t ? id : '';
+      tplSt.req = reqs.length === 1 ? reqs[0].id : '';
+      tplSt.key = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+      tplDraw();
+    },
+    pickReq: function (id) { tplSt.req = String(id || ''); tplDraw(); },
+    toField: function () {
+      var t = tplFind(tplSt.open), ta = opsEl('crmDlReply');
+      if (!t || !ta) return;
+      if (String(ta.value || '').trim() && !window.confirm('В поле ввода уже есть текст. Заменить его шаблоном?')) return;
+      ta.value = t.parts[0].text.replace(/\[([^\[\]]+)\]\((https?:\/\/[^\s()]+)\)/g, '$1 ($2)');
+      chatSt.edit = '';
+      chatSt.panel = '';
+      chatComposerSync();
+      if (ta.focus) ta.focus();
+    },
+    send: function () {
+      var t = tplFind(tplSt.open), was;
+      if (!t || tplSt.busy || !dlDealId || tplSt.deal !== dlDealId || tplStop(t)) return;
+      if (t.grp === 'Реквизиты' && !window.confirm(tplSt.info.courier ? 'Курьер уже написал, что встретился с клиентом?' : 'Отправить клиенту реквизиты?')) return;
+      was = tplSt.info.sent[t.id];
+      if (was && !window.confirm(tplAgain(was))) return;
+      tplPost(t, !!was);
+    }
+  };
   var chatMap = null;
   function chatGeoNote(t, bad) { var m = opsEl('crmGeoNote'); if (m) { m.textContent = t || ''; m.style.color = bad ? '#c62828' : ''; } }
   function chatMapLib(cb) {
@@ -2323,6 +2516,151 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   var RP_PANEL = '<div class="card"><h3>Автоответы</h3>' +
     '<div class="help">Что бот пишет клиентам сам. Правка подхватывается в течение минуты, выгрузка не нужна. Слово «оператор» в этих текстах запрещено — клиент видит только «менеджера».</div>' +
     '<div id="crmRpList"></div><div id="crmRpLog"></div></div>';
+  var taSt = { list: [], log: [], cur: null, was: '', note: '', busy: false };
+  function taNote(t, bad) { var m = opsEl('crmTaMsg'); if (m) { m.style.color = bad ? '#c62828' : '#2e7d32'; m.textContent = t || ''; } }
+  function taRead() {
+    var c = taSt.cur, v = function (id, d) { var e = opsEl(id); return e ? String(e.value || '') : d; };
+    if (!c) return '';
+    c.cmd = v('crmTaCmd', c.cmd);
+    c.grp = v('crmTaGrp', c.grp);
+    c.city = v('crmTaCity', c.city);
+    c.hint = v('crmTaHint', c.hint);
+    if (opsEl('crmTaOn')) c.on = !!opsEl('crmTaOn').checked;
+    c.parts.forEach(function (x, i) { x.text = v('crmTaText_' + i, x.text); });
+    return JSON.stringify(c);
+  }
+  function taAutoHtml() {
+    if (!taSt.auto) return '';
+    return '<div id="crmTaAuto" style="border:1px solid #ddd;border-radius:10px;padding:10px 12px;margin:0 0 10px;"><b>Отправлять само</b>' +
+      ['review', 'group'].map(function (k) {
+        return '<label style="display:flex;align-items:center;gap:8px;margin-top:8px;"><input type="checkbox"' + (taSt.auto[k] ? ' checked' : '') + ' onchange="crmTplAdm.auto(\'' + k + '\',this)" style="width:auto;margin:0;">' + DL_AUTO[k][0] + '</label>';
+      }).join('') +
+      '<div class="help" style="margin-top:6px;">Через 5 минут после записи обмена, с 9:00 до 22:00. Отзыв — если за 30 дней не было бонуса, группа — если клиента в ней нет.</div>' +
+      '<div id="crmTaMsg" style="font-size:13px;"></div></div>';
+  }
+  function taListHtml() {
+    return (taSt.note ? '<div style="font-size:13px;color:#2e7d32;margin-bottom:6px;">' + opsEsc(taSt.note) + '</div>' : '') + taAutoHtml() +
+      '<button type="button" class="btn-calc" style="margin:0 0 6px;" onclick="crmTplAdm.open(\'\')">Добавить шаблон</button>' +
+      TPL_GROUPS.map(function (g) {
+        return '<h3 style="margin:14px 0 4px;">' + g + '</h3>' + taSt.list.filter(function (t) { return t.grp === g; }).map(function (t) {
+          var marks = [t.city, t.on ? '' : 'выключен', tplNoPic(t) ? 'нет картинки' : ''].filter(Boolean).join(' · ');
+          return '<div onclick="crmTplAdm.open(\'' + opsEsc(t.id) + '\')" style="padding:9px 0;cursor:pointer;border-top:1px solid #eee;' + (t.on ? '' : 'opacity:.6;') + '"><div style="font-size:15px;"><b>/' + opsEsc(t.cmd) + '</b>' +
+            (marks ? ' <span style="font-size:12px;color:#b45f06;">' + opsEsc(marks) + '</span>' : '') + '</div><div style="font-size:12px;color:#777;">' + opsEsc(t.hint) + '</div></div>';
+        }).join('');
+      }).join('') +
+      (taSt.log.length ? '<div style="font-size:12px;color:#777;margin-top:10px;">Последние изменения:</div>' + taSt.log.map(function (l) {
+        return '<div style="font-size:12px;color:#555;">' + opsEsc(l.at) + (/\s/.test(l.cmd) ? ' — ' : ' — /') + opsEsc(l.cmd) + ': ' + opsEsc(l.what) + (l.who ? ' · ' + opsEsc(l.who) : '') + '</div>';
+      }).join('') : '');
+  }
+  function taEditHtml(c) {
+    var inp = 'width:100%;box-sizing:border-box;margin:0;', grey = 'width:auto;margin:4px 6px 0 0;padding:6px 12px;background:#eee;color:#333;';
+    var opts = function (list, v) { return list.map(function (o) { return '<option value="' + opsEsc(o) + '"' + (o === v ? ' selected' : '') + '>' + opsEsc(o || 'Все города') + '</option>'; }).join(''); };
+    return '<button type="button" style="' + grey + 'margin-bottom:8px;" onclick="crmTplAdm.back()">← К списку</button>' +
+      (c.id ? '<div style="font-size:16px;"><b>/' + opsEsc(c.cmd) + '</b> <span style="font-size:12px;color:#777;">' + opsEsc(c.grp + ' · ' + (c.city || 'все города')) + '</span></div>'
+        : '<label>Команда</label><input type="text" id="crmTaCmd" maxlength="33" placeholder="например скидка_дан" value="' + opsEsc(c.cmd) + '" style="' + inp + '">' +
+          '<label>Группа</label><select id="crmTaGrp">' + opts(TPL_GROUPS, c.grp) + '</select><label>Город</label><select id="crmTaCity">' + opts(['', 'Дананг', 'Нячанг'], c.city) + '</select>') +
+      '<label>Когда отправлять</label><input type="text" id="crmTaHint" maxlength="300" value="' + opsEsc(c.hint) + '" style="' + inp + '">' +
+      c.parts.map(function (x, i) {
+        var head = '<label>' + (c.parts.length > 1 ? 'Сообщение ' + (i + 1) : 'Текст') + '</label>';
+        if (x.req) return head + '<div class="help">Сюда сам подставится адрес или UID из «Заявки и реквизиты»</div>';
+        return head + '<textarea id="crmTaText_' + i + '" rows="' + Math.min(14, Math.max(3, String(x.text || '').split('\n').length + 1)) + '" style="' + inp + 'padding:8px;border:1px solid #ccc;border-radius:8px;font:inherit;resize:vertical;">' + opsEsc(x.text) + '</textarea>' +
+          (x.img ? chatMediaHtml({ type: 'photo', path: x.img }) : (x.pic ? '<div style="font-size:12px;color:#b45f06;">нет картинки: клиенту уйдёт только текст</div>' : '')) +
+          '<input type="file" id="crmTaFile_' + i + '" accept="image/jpeg,image/png" style="display:none;" onchange="crmTplAdm.pic(' + i + ',this)">' +
+          '<button type="button" style="' + grey + '" onclick="crmChat.choose(\'crmTaFile_' + i + '\')">' + (x.img ? 'Заменить картинку' : 'Добавить картинку') + '</button>' +
+          (x.img ? '<button type="button" style="' + grey + 'color:#c62828;" onclick="crmTplAdm.pic(' + i + ')">Убрать картинку</button>' : '');
+      }).join('') +
+      '<label style="display:flex;align-items:center;gap:8px;margin-top:12px;"><input type="checkbox" id="crmTaOn"' + (c.on ? ' checked' : '') + ' style="width:auto;margin:0;">Включён: менеджер видит шаблон в карточке сделки</label>' +
+      '<button type="button" class="btn-calc" id="crmTaSave" onclick="crmTplAdm.save()">Сохранить</button>' +
+      (c.id && !c.builtin ? '<button type="button" style="' + grey + 'color:#c62828;" onclick="crmTplAdm.del()">Удалить шаблон</button>' : '') +
+      '<div id="crmTaMsg" style="font-size:13px;margin-top:4px;"></div>' +
+      '<div class="help" style="margin-top:6px;">Ссылка в слове: [тут](https://t.me/адрес) — клиент увидит слово «тут», по нажатию откроется ссылка. В подписи к картинке ссылку вставляйте целиком.</div>';
+  }
+  function taDraw() {
+    var box = opsEl('crmTaBox');
+    if (!box) return;
+    box.innerHTML = taSt.cur ? taEditHtml(taSt.cur) : taListHtml();
+    chatLoadMedia();
+  }
+  function taPost(path, body, done) {
+    var btn = opsEl('crmTaSave'), cur = taSt.cur;
+    if (taSt.busy) return;
+    taSt.busy = true;
+    if (btn) btn.disabled = true;
+    taNote('Сохраняю…');
+    crmFetch(path, body, 'POST', function (r) {
+      taSt.busy = false;
+      if (btn) btn.disabled = false;
+      if (taSt.cur !== cur) return;
+      if (!r || r.error) { taNote((r && r.error) || 'Нет ответа', true); return; }
+      done(r);
+    }, function (e) { taSt.busy = false; if (btn) btn.disabled = false; taNote('Не получилось: ' + String((e && e.message) || e), true); });
+  }
+  window.crmTplAdm = {
+    load: function (note) {
+      var box = opsEl('crmTaBox');
+      taSt.cur = null;
+      taSt.note = note || '';
+      if (box) box.innerHTML = '<div class="help">Загружаю…</div>';
+      crmFetch('/access/templates', {}, 'POST', function (r) {
+        if (!r || r.error) { if (box) box.innerHTML = '<div class="help">' + opsEsc((r && r.error) || 'Нет ответа') + '</div>'; return; }
+        taSt.list = r.list || [];
+        taSt.log = r.log || [];
+        taSt.auto = r.auto;
+        if (!taSt.cur) taDraw();
+      }, function (e) { if (box) box.innerHTML = '<div class="help">Не получилось: ' + opsEsc(String((e && e.message) || e)) + '</div>'; });
+    },
+    open: function (id) {
+      var t = taSt.list.filter(function (x) { return x.id === id; })[0];
+      taSt.cur = t ? JSON.parse(JSON.stringify(t)) : { id: '', cmd: '', grp: TPL_GROUPS[0], city: '', hint: '', on: true, parts: [{ text: '' }] };
+      taSt.note = '';
+      taDraw();
+      taSt.was = taRead();
+      try { window.scrollTo(0, 0); } catch (e) {}
+    },
+    auto: function (kind, inp) {
+      var fail = function (t) { inp.checked = !inp.checked; inp.disabled = false; taNote(t, true); };
+      inp.disabled = true;
+      crmFetch('/access/templates/auto', { kind: kind, on: inp.checked }, 'POST', function (r) {
+        if (!r || r.error) { fail((r && r.error) || 'Нет ответа'); return; }
+        if (!taSt.cur) window.crmTplAdm.load('Сохранено, действует сразу');
+      }, function (e) { fail('Не получилось: ' + String((e && e.message) || e)); });
+    },
+    back: function () {
+      if (taRead() !== taSt.was && !window.confirm('Правки не сохранены. Выйти без сохранения?')) return;
+      window.crmTplAdm.load();
+    },
+    pic: function (i, inp) {
+      var c = taSt.cur, f = inp && inp.files && inp.files[0];
+      if (!c || (inp && !f)) return;
+      taRead();
+      if (!inp) { delete c.parts[i].img; taDraw(); return; }
+      chatFileData({ file: f, kind: 'doc' }, function (err, d) {
+        if (err) { taNote(err, true); return; }
+        taPost('/access/templates/image', { data: d.data }, function (r) {
+          taRead();
+          c.parts[i].img = r.img;
+          taDraw();
+          taNote('Картинка загружена. Нажмите «Сохранить»');
+        });
+      });
+    },
+    save: function () {
+      var c = taSt.cur;
+      if (!c) return;
+      taRead();
+      taPost('/access/templates/save', { id: c.id, ver: c.ver, cmd: c.cmd, grp: c.grp, city: c.city, hint: c.hint, on: c.on, parts: c.parts }, function (r) {
+        window.crmTplAdm.load(r.already ? 'Без изменений' : 'Сохранено. Менеджеры увидят правку, когда откроют шаблоны');
+      });
+    },
+    del: function () {
+      var c = taSt.cur;
+      if (!c || !window.confirm('Удалить шаблон /' + c.cmd + '?')) return;
+      taPost('/access/templates/delete', { id: c.id }, function () { window.crmTplAdm.load('Шаблон /' + c.cmd + ' удалён'); });
+    }
+  };
+  var TPL_PANEL = '<div class="card"><h3>Шаблоны</h3>' +
+    '<div class="help">Готовые сообщения менеджера: он отправляет их из карточки сделки кнопкой «Шаблоны». Правка действует сразу, выгрузка не нужна. Слово «оператор» в текстах запрещено — клиент видит только «менеджера».</div>' +
+    '<div id="crmTaBox"></div></div>';
   var CLIENTS_PANEL = '<div class="card"><h3>Клиенты</h3>' +
     '<div id="crmClFeed"><div style="display:flex;gap:8px;align-items:center;">' +
     '<input type="text" id="crmClQ" placeholder="Имя или @юзернейм" style="flex:1;margin:0;" onkeydown="if(event.key===\'Enter\')crmClients.load()">' +
@@ -3220,7 +3558,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   }
   window.crmCab = {
     home: function () {
-      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel', 'crmRepPanel', 'crmVerPanel'].forEach(function (id) { var el = opsEl(id); if (el) el.style.display = 'none'; });
+      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmTplPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel', 'crmRepPanel', 'crmVerPanel'].forEach(function (id) { var el = opsEl(id); if (el) el.style.display = 'none'; });
       var home = opsEl('crmCabHome');
       if (home) home.style.display = 'block';
       var adm = opsEl('crmCabAdmin');
@@ -3229,6 +3567,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmOpsPanel\')">Операторы CRM</button>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmStPanel\')">Статусы сделок</button>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmRpPanel\')">Автоответы</button>' +
+          '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmTplPanel\')">Шаблоны</button>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmChPanel\')">Заявки и реквизиты</button>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmSecPanel\')">Разделы CRM</button>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmPrPanel\')">Акции</button>' +
@@ -3236,7 +3575,8 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmDebtPanel\')">Долг Юле</button>' +
           '<button type="button" class="btn-calc" id="crmPushBtn" onclick="crmCab.push()">Пуш в таблицу</button></div>'
         : (crmRole() === 'owner'
-          ? '<div class="card"><h3>Владельцу</h3><button type="button" class="btn-calc" onclick="crmCab.open(\'crmRepPanel\')">Расчёты за день</button></div>'
+          ? '<div class="card"><h3>Владельцу</h3><button type="button" class="btn-calc" onclick="crmCab.open(\'crmTplPanel\')">Шаблоны</button>' +
+            '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmRepPanel\')">Расчёты за день</button></div>'
           : crmRole() === 'senior'
           ? '<div class="card"><h3>Таблица</h3><button type="button" class="btn-calc" id="crmPushBtn" onclick="crmCab.push()">Пуш в таблицу</button></div>'
           : '');
@@ -3270,17 +3610,18 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       });
     },
     open: function (id) {
-      if (id !== 'crmVerPanel' && (crmRole() !== 'owner' || (!crmAdmin() && id !== 'crmRepPanel'))) return;
+      if (id !== 'crmVerPanel' && (crmRole() !== 'owner' || (!crmAdmin() && id !== 'crmRepPanel' && id !== 'crmTplPanel'))) return;
       var rdb = opsEl('crmRepDebtBtn');
       if (rdb) rdb.style.display = crmAdmin() ? '' : 'none';
       var home = opsEl('crmCabHome');
       if (home) home.style.display = 'none';
-      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel', 'crmRepPanel', 'crmVerPanel'].forEach(function (x) { var el = opsEl(x); if (el) el.style.display = x === id ? 'block' : 'none'; });
+      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmTplPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel', 'crmRepPanel', 'crmVerPanel'].forEach(function (x) { var el = opsEl(x); if (el) el.style.display = x === id ? 'block' : 'none'; });
       if (id === 'crmVerPanel') { verLoad(); try { window.scrollTo(0, 0); } catch (e) {} }
       if (id === 'crmOpsPanel') window.crmOps.load();
       if (id === 'crmSecPanel') window.crmSec.load();
       if (id === 'crmStPanel') window.crmSt.load();
       if (id === 'crmRpPanel') window.crmReplies.load();
+      if (id === 'crmTplPanel') window.crmTplAdm.load();
       if (id === 'crmChPanel') window.crmChannels.load();
       if (id === 'crmPrPanel') window.crmPromos.load();
       if (id === 'crmDebtPanel') window.crmDebt.load();
@@ -3351,7 +3692,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     "html.crm-pc #crmCabHome:not([style*='none']){display:grid !important;}",
     "html.crm-pc #tourCard{left:auto !important;right:20px !important;width:calc(400px * var(--pcz));font-size:calc(14px * var(--pcz)) !important;}",
     "html.crm-pc #crmCabHome{grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:0 16px;align-items:start;}",
-    "html.crm-pc #crmOpsPanel,html.crm-pc #crmStPanel,html.crm-pc #crmRpPanel,html.crm-pc #crmChPanel,html.crm-pc #crmSecPanel,html.crm-pc #crmPrPanel,html.crm-pc #crmDebtPanel,html.crm-pc #crmRepPanel{max-width:1000px;}"].join('');
+    "html.crm-pc #crmOpsPanel,html.crm-pc #crmStPanel,html.crm-pc #crmRpPanel,html.crm-pc #crmTplPanel,html.crm-pc #crmChPanel,html.crm-pc #crmSecPanel,html.crm-pc #crmPrPanel,html.crm-pc #crmDebtPanel,html.crm-pc #crmRepPanel{max-width:1000px;}"].join('');
   var pcOn = false;
   function pcTop() { if (pcOn && typeof window.scrollTo === 'function') window.scrollTo(0, 0); }
   function pcPlatform() {
@@ -3459,7 +3800,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       });
       var stub = opsEl('crmTab_stub');
       if (stub) stub.style.display = blocked ? 'block' : 'none';
-      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel', 'crmRepPanel', 'crmVerPanel'].forEach(function (id) { var el = opsEl(id); if (el && key !== 'cab') el.style.display = 'none'; });
+      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmTplPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel', 'crmRepPanel', 'crmVerPanel'].forEach(function (id) { var el = opsEl(id); if (el && key !== 'cab') el.style.display = 'none'; });
       pcTop();
       if (blocked) return;
       if (key === 'feed' && !(opts && opts.keep)) window.crmDeals.load();
@@ -3568,7 +3909,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       d.id = x[0]; d.style.display = 'none'; d.innerHTML = x[1];
       app.appendChild(d);
     });
-    [['crmOpsPanel', OPS_PANEL], ['crmStPanel', ST_PANEL], ['crmRpPanel', RP_PANEL], ['crmChPanel', CH_PANEL], ['crmSecPanel', SEC_PANEL], ['crmPrPanel', PR_PANEL], ['crmDebtPanel', DEBT_PANEL], ['crmRepPanel', REP_PANEL], ['crmVerPanel', VER_PANEL]].forEach(function (x) {
+    [['crmOpsPanel', OPS_PANEL], ['crmStPanel', ST_PANEL], ['crmRpPanel', RP_PANEL], ['crmTplPanel', TPL_PANEL], ['crmChPanel', CH_PANEL], ['crmSecPanel', SEC_PANEL], ['crmPrPanel', PR_PANEL], ['crmDebtPanel', DEBT_PANEL], ['crmRepPanel', REP_PANEL], ['crmVerPanel', VER_PANEL]].forEach(function (x) {
       var d = document.createElement('div');
       d.id = x[0]; d.style.display = 'none';
       d.innerHTML = '<button type="button" style="width:auto;margin:0 0 8px;padding:7px 14px;background:#ECE4F3;color:#2B3E2B;border-radius:999px;font-weight:700;" onclick="crmCab.home()">← Кабинет</button>' + x[1];
@@ -3579,7 +3920,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     bar.style.cssText = 'position:fixed;left:0;right:0;bottom:0;background:#fff;box-shadow:0 -4px 20px rgba(43,62,43,.08);z-index:50;padding-bottom:env(safe-area-inset-bottom);';
     try {
       var vm = document.createElement('style');
-      vm.textContent = '#crmTabbar button{min-height:48px;} @media (max-width:520px){ #crmOpsPanel,#crmStPanel,#crmRpPanel,#crmChPanel,#crmSecPanel{padding:10px;} }';
+      vm.textContent = '#crmTabbar button{min-height:48px;} @media (max-width:520px){ #crmOpsPanel,#crmStPanel,#crmRpPanel,#crmTplPanel,#crmChPanel,#crmSecPanel{padding:10px;} }';
       document.head.appendChild(vm);
     } catch (e) {}
     bar.style.display = 'none';
@@ -5893,7 +6234,7 @@ function applyRole(r, pin) {
   switchTab(r === 'owner' ? 'raif' : 'direct');
 }
 function opJunior_() { return !(seniorPin || ownerPin); }
-function opToday_() { return opJunior_() ? new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10) : dayKeyLocal(new Date()); }
+function opToday_() { return new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10); }
 
 function opDateMount() {
   var card = document.getElementById('opDateCard'), host = document.getElementById('opDateCal');
@@ -5909,13 +6250,15 @@ function opDateMount() {
     host._key = '';
     host.innerHTML = '<select aria-label="Дата операции" onchange="opDayPick_(this)"></select>';
     opDayFill_();
-  } else calMount(host, opToday_(), opDateChanged);
+  } else calMount(host, '', opDateChanged, opToday_);
   opDateChanged(opToday_());
 }
 
 function opDayFill_() {
-  var sel = document.querySelector('#opDateCal select');
+  var host = document.getElementById('opDateCal'), sel = document.querySelector('#opDateCal select');
   if (sel && !(sel.options[0] && sel.options[0].value === opToday_())) fillDaySelect(sel, 2, calValue('opDateCal'), opToday_());
+  if (!host || !host.querySelector('.cal-btn') || host._day === opToday_()) return;
+  if (host._key || host.classList.contains('open')) calRender(host); else calMount(host, '', opDateChanged, opToday_);
 }
 function opDayPick_(sel) {
   document.getElementById('opDateCal')._key = sel.selectedIndex ? sel.value : '';
@@ -6159,7 +6502,7 @@ function bdMore() {
   bdClose();
   resetAfterConfirm(true);
   if (bdLastDate) {
-    calMount('opDateCal', bdLastDate, opDateChanged);
+    calMount('opDateCal', bdLastDate, opDateChanged, opToday_);
     opDateChanged(bdLastDate);
   }
 }
@@ -10090,22 +10433,24 @@ var edCurOpNum = '', edCurFields = [], edOrig = {}, edVoidArm = false, edVoidTim
 function edPinValue() { return appPin(); }
 
 var CAL_MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
-function calMount(host, key, onChange) {
+function calMount(host, key, onChange, todayFn) {
   if (typeof host === 'string') host = document.getElementById(host);
   if (!host) return;
-  var today = dayKeyLocal(new Date());
+  var today = todayFn ? todayFn() : dayKeyLocal(new Date());
   host.className = 'cal';
-  host._key = dayFromKeyLocal(key) ? key : today;
+  host._today = todayFn;
+  host._key = dayFromKeyLocal(key) ? key : (todayFn ? '' : today);
   host._onChange = onChange || null;
-  var d0 = dayFromKeyLocal(host._key);
+  var d0 = dayFromKeyLocal(host._key || today);
   host._y = d0.getFullYear(); host._m = d0.getMonth();
   host.innerHTML = '<button type="button" class="cal-btn"></button><div class="cal-pop"></div>';
   host.querySelector('.cal-btn').onclick = function () { host.classList.toggle('open'); calRender(host); };
   calRender(host);
 }
 function calRender(host) {
-  var today = dayKeyLocal(new Date());
-  host.querySelector('.cal-btn').textContent = dayLabelLocal(host._key) + (host._key === today ? ' (сегодня)' : '');
+  var today = host._today ? host._today() : dayKeyLocal(new Date()), key = host._key || today;
+  host._day = today;
+  host.querySelector('.cal-btn').textContent = dayLabelLocal(key) + (key === today ? ' (сегодня)' : '');
   if (!host.classList.contains('open')) return;
   var y = host._y, m = host._m, first = new Date(y, m, 1), lead = (first.getDay() + 6) % 7, days = new Date(y, m + 1, 0).getDate();
   var nextDisabled = dayKeyLocal(new Date(y, m + 1, 1)) > today;
@@ -10115,7 +10460,7 @@ function calRender(host) {
   for (var i = 0; i < lead; i++) html += '<div></div>';
   for (var dd = 1; dd <= days; dd++) {
     var k = dayKeyLocal(new Date(y, m, dd));
-    html += '<button type="button" data-day="' + k + '" class="' + (k === host._key ? 'sel ' : '') + (k === today ? 'today' : '') + '"' + (k > today ? ' disabled' : '') + '>' + dd + '</button>';
+    html += '<button type="button" data-day="' + k + '" class="' + (k === key ? 'sel ' : '') + (k === today ? 'today' : '') + '"' + (k > today ? ' disabled' : '') + '>' + dd + '</button>';
   }
   var pop = host.querySelector('.cal-pop');
   pop.innerHTML = html + '</div>';
@@ -10123,7 +10468,7 @@ function calRender(host) {
     var t = e.target;
     if (t.getAttribute('data-nav')) { var n = Number(t.getAttribute('data-nav')); var nd = new Date(host._y, host._m + n, 1); host._y = nd.getFullYear(); host._m = nd.getMonth(); calRender(host); return; }
     var k2 = t.getAttribute('data-day');
-    if (k2 && !t.disabled) { host._key = k2; host.classList.remove('open'); calRender(host); if (host._onChange) host._onChange(k2); }
+    if (k2 && !t.disabled) { host._key = host._today && k2 === today ? '' : k2; host.classList.remove('open'); calRender(host); if (host._onChange) host._onChange(host._key || host._today()); }
   };
 }
 function calValue(host) { if (typeof host === 'string') host = document.getElementById(host); return host ? host._key : ''; }
