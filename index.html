@@ -2661,6 +2661,590 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   var TPL_PANEL = '<div class="card"><h3>Шаблоны</h3>' +
     '<div class="help">Готовые сообщения менеджера: он отправляет их из карточки сделки кнопкой «Шаблоны». Правка действует сразу, выгрузка не нужна. Слово «оператор» в текстах запрещено — клиент видит только «менеджера».</div>' +
     '<div id="crmTaBox"></div></div>';
+  var AD_TAGS = ['blockquote', 'pre', 'a', 'tg-spoiler', 'b', 'i', 'u', 's', 'code', 'tg-emoji'];
+  var AD_SAME = { STRONG: 'b', B: 'b', EM: 'i', I: 'i', U: 'u', INS: 'u', S: 's', DEL: 's', STRIKE: 's', 'TG-SPOILER': 'tg-spoiler', CODE: 'code', KBD: 'code', TT: 'code', SAMP: 'code', PRE: 'pre', BLOCKQUOTE: 'blockquote' };
+  var AD_BLOCK = /^(P|DIV|UL|OL|LI|H[1-6]|TABLE|TR|SECTION|ARTICLE|HEADER|FOOTER|BLOCKQUOTE|PRE)$/;
+  var AD_GROUPS = { 'Дананг': [['danang', 'группа Дананга']], 'Нячанг': [['nhatrang', 'группа Нячанга']], 'Вьетнам': [['danang', 'группа Дананга'], ['nhatrang', 'группа Нячанга']] };
+  var AD_TOOLS = [['b', '<b>Ж</b>', 'Жирный'], ['i', '<i>К</i>', 'Курсив'], ['u', '<u>Ч</u>', 'Подчёркнутый'], ['s', '<s>З</s>', 'Зачёркнутый'], ['tg-spoiler', '▒', 'Скрытый'], ['code', '&lt;/&gt;', 'Моноширинный'], ['blockquote', '❝', 'Цитата']];
+  var adSt = { posts: {}, samples: {}, cities: [], button: '', list: null, listErr: '', cur: null, was: '', range: null, link: null, built: null, edit: null, sent: {}, emo: [], busy: false, note: '', bad: false, watch: 0 };
+  function adCopy(m) { var o = {}; Object.keys(m).forEach(function (k) { o[k] = m[k]; }); return o; }
+  function adHref(h) { h = String(h || '').trim(); return /^group:(danang|nhatrang)$/.test(h) || /^(https?|tg):\/\/[^\s"<>]+$/i.test(h) ? h : ''; }
+  function adJoin(runs) {
+    var out = [];
+    runs.forEach(function (r) {
+      var p = out[out.length - 1];
+      if (p && p.m['tg-emoji'] === undefined && AD_TAGS.every(function (t) { return p.m[t] === r.m[t]; })) p.s += r.s;
+      else if (r.s) out.push({ s: r.s, m: r.m });
+    });
+    return out;
+  }
+  function adRuns(root, ext, range) {
+    var runs = [], len = 0, wait = false, start = true, from = null, to = null;
+    function push(s, m) { runs.push({ s: s, m: m }); len += s.length; start = s.charAt(s.length - 1) === '\n'; }
+    function flush(m) {
+      if (!wait) return;
+      wait = false;
+      var p = runs.length ? runs[runs.length - 1].m : {}, n = {};
+      if (p.blockquote !== undefined && p.blockquote === m.blockquote) n.blockquote = p.blockquote;
+      push('\n', n);
+    }
+    function mark(node, i, at) {
+      if (!range) return;
+      if (node === range.startContainer && i === range.startOffset) from = at;
+      if (node === range.endContainer && i === range.endOffset) to = at;
+    }
+    function styled(node, n) {
+      var st = node.style || {}, w = String(st.fontWeight || ''), d = String(st.textDecorationLine || st.textDecoration || '');
+      if (/^(bold|bolder|[6-9]00)$/.test(w)) n.b = '';
+      else if (/^(normal|lighter|[1-5]00)$/.test(w)) delete n.b;
+      if (/italic|oblique/.test(st.fontStyle || '')) n.i = '';
+      else if (st.fontStyle === 'normal') delete n.i;
+      if (/underline/.test(d) && n.a === undefined) n.u = '';
+      if (/line-through/.test(d)) n.s = '';
+    }
+    function walk(node, m, pre) {
+      var i;
+      if (node.nodeType === 3) {
+        var s = String(node.nodeValue || '').replace(/\r/g, '');
+        if (ext) {
+          s = s.replace(/\u00a0/g, ' ');
+          if (!pre) { s = s.replace(/[ \t\n]+/g, ' '); if (start || wait) s = s.replace(/^ /, ''); }
+        }
+        if (s) flush(m);
+        if (range && node === range.startContainer) from = len + Math.min(range.startOffset, s.length);
+        if (range && node === range.endContainer) to = len + Math.min(range.endOffset, s.length);
+        if (s) push(s, m);
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      var t = node.tagName.toUpperCase(), n = adCopy(m), k = AD_SAME[t];
+      if (/^(SCRIPT|STYLE|TEMPLATE|HEAD|TITLE|META|IFRAME|OBJECT|SVG|MATH)$/.test(t)) return;
+      if (t === 'BR') { if (!node.getAttribute('data-end')) { flush(m); push('\n', m.blockquote === undefined ? {} : { blockquote: m.blockquote }); } return; }
+      if (t === 'TG-EMOJI') {
+        var id = node.getAttribute('emoji-id'), ch = node.textContent || '';
+        if (!ch) return;
+        flush(m);
+        if (range && node.contains(range.startContainer)) from = len;
+        if (/^\d{1,20}$/.test(id || '')) n['tg-emoji'] = id;
+        push(ch, n);
+        if (range && node.contains(range.endContainer)) to = len;
+        return;
+      }
+      if (k) n[k] = k === 'blockquote' && node.hasAttribute('expandable') ? 'expandable' : '';
+      if (t === 'A' && adHref(node.getAttribute('href'))) n.a = adHref(node.getAttribute('href'));
+      if (ext) { styled(node, n); pre = t === 'PRE' || /^pre/.test((node.style && node.style.whiteSpace) || '') || (pre && !(node.style && node.style.whiteSpace)); }
+      var block = AD_BLOCK.test(t) && (ext || (t !== 'BLOCKQUOTE' && t !== 'PRE'));
+      if (block && !start) wait = true;
+      if (ext && t === 'LI') {
+        flush(n);
+        push(node.parentNode && node.parentNode.tagName === 'OL' ? (Array.prototype.indexOf.call(node.parentNode.children, node) + 1) + '. ' : '• ', {});
+        start = true;
+      }
+      for (i = 0; i < node.childNodes.length; i++) { mark(node, i, len + (wait ? 1 : 0)); walk(node.childNodes[i], n, pre); }
+      mark(node, i, len);
+      if (block && !start) wait = true;
+    }
+    walk(root, {}, false);
+    if (from === null) from = to === null ? len : to;
+    if (to === null) to = from;
+    from = Math.min(from, len);
+    return { runs: adJoin(runs), from: from, to: Math.min(Math.max(from, to), len) };
+  }
+  function adDoc(html) { return new window.DOMParser().parseFromString('<body>' + html + '</body>', 'text/html').body; }
+  function adHtml(runs, view) {
+    var out = '', st = [];
+    function close(n) { while (st.length > n) out += '</' + st.pop().t + '>'; }
+    runs.forEach(function (r) {
+      var on = AD_TAGS.filter(function (t) { return r.m[t] !== undefined; }).map(function (t) { return { t: t, v: r.m[t] }; }), n = 0;
+      while (n < st.length && n < on.length && st[n].t === on[n].t && st[n].v === on[n].v && on[n].t !== 'tg-emoji') n++;
+      close(n);
+      on.slice(n).forEach(function (e) {
+        var at = e.v ? ' ' + e.v : '';
+        if (e.t === 'a') at = ' href="' + opsEsc(e.v) + '"' + (view === 'open' ? ' target="_blank" rel="noopener"' : '');
+        if (e.t === 'tg-emoji') at = ' emoji-id="' + opsEsc(e.v) + '"' + (view ? ' contenteditable="false"' : '');
+        out += '<' + e.t + at + '>';
+        st.push(e);
+      });
+      out += opsEsc(r.s);
+    });
+    close(0);
+    return out;
+  }
+  function adSlice(runs, a, b) {
+    var out = [], at = 0;
+    runs.forEach(function (r) {
+      var s = r.s.slice(Math.max(0, a - at), Math.max(0, b - at));
+      if (s) out.push({ s: s, m: adCopy(r.m) });
+      at += r.s.length;
+    });
+    return out;
+  }
+  function adPut(d, mid) { return adJoin(adSlice(d.runs, 0, d.from).concat(mid, adSlice(d.runs, d.to, Infinity))); }
+  function adMark(d, fn) {
+    var mid = adSlice(d.runs, d.from, d.to);
+    mid.forEach(function (r) { fn(r.m); });
+    adPaint(adPut(d, mid), d.from, d.to);
+  }
+  function adRead() {
+    var ed = opsEl('crmAdEd'), s = window.getSelection(), r = s && s.rangeCount ? s.getRangeAt(0) : null;
+    if (!r || !ed.contains(r.commonAncestorContainer)) r = adSt.range && ed.contains(adSt.range.commonAncestorContainer) ? adSt.range : null;
+    return adRuns(ed, false, r);
+  }
+  function adPoint(ed, pos) {
+    var hit = null;
+    (function walk(node) {
+      for (var i = 0; i < node.childNodes.length && !hit; i++) {
+        var c = node.childNodes[i], n = (c.textContent || '').length;
+        if (c.nodeType === 3 || c.tagName === 'TG-EMOJI') {
+          if (pos <= n) hit = c.nodeType === 3 ? [c, pos] : [node, pos ? i + 1 : i];
+          else pos -= n;
+        } else walk(c);
+      }
+    })(ed);
+    return hit || [ed, ed.childNodes.length];
+  }
+  function adPaint(runs, from, to) {
+    var ed = opsEl('crmAdEd'), last = runs[runs.length - 1], r = document.createRange(), s = window.getSelection(), top = ed.scrollTop;
+    ed.innerHTML = adHtml(runs, 'edit') + (last && /\n$/.test(last.s) ? '<br data-end="1">' : '');
+    if (from === undefined) { adSt.range = null; return; }
+    var a = adPoint(ed, from), b = adPoint(ed, to);
+    r.setStart(a[0], a[1]);
+    r.setEnd(b[0], b[1]);
+    adSt.range = r.cloneRange();
+    try { ed.focus(); s.removeAllRanges(); s.addRange(r); } catch (e) {}
+    ed.scrollTop = top;
+  }
+  function adInsert(ins) {
+    var d = adRead(), at = d.from + ins.reduce(function (t, r) { return t + r.s.length; }, 0);
+    adPaint(adPut(d, ins), at, at);
+  }
+  function adSnap() { return JSON.stringify([adHtml(adRuns(opsEl('crmAdEd')).runs), opsEl('crmAdBtn').value, adSt.cur.img]); }
+  function adNote(t, bad) {
+    var m = opsEl('crmAdMsg');
+    adSt.note = t || '';
+    adSt.bad = !!bad;
+    [m, opsEl('crmAdRowMsg')].forEach(function (el) { if (el) { el.style.color = bad ? '#c62828' : '#2e7d32'; el.textContent = adSt.note; } });
+  }
+  function adBusy(on) {
+    adSt.busy = on;
+    var box = opsEl('crmAdBox');
+    if (box) Array.prototype.forEach.call(box.querySelectorAll('[data-act]'), function (b) { b.disabled = on; });
+  }
+  function adPost(path, body, done) {
+    if (adSt.busy) return;
+    adBusy(true);
+    crmFetch(path, body, 'POST', function (r) {
+      adBusy(false);
+      if (!r || r.error) { adNote((r && r.error) || 'Нет ответа', true); if (r && r.stale) { adSt.built = null; adDraw(); } return; }
+      done(r);
+    }, function (e) { adBusy(false); adNote('Не получилось: ' + String((e && e.message) || e), true); });
+  }
+  function adJobWait(id, done) {
+    var n = 0;
+    adBusy(true);
+    function end(err, r) { adBusy(false); done(err, r || {}); }
+    function again() { if (n < 60) setTimeout(tick, 2500); else end('Сервер Telegram долго не отвечает — обновите список позже'); }
+    function tick() {
+      n += 1;
+      crmFetch('/access/ads/job', { jobId: id }, 'POST', function (j) {
+        if (j && j.status === 'done') end('', j.result);
+        else if (!j || j.error) end((j && j.error) || 'Нет ответа');
+        else again();
+      }, again);
+    }
+    setTimeout(tick, 1500);
+  }
+  function adErrs(list) { return (list || []).map(function (x) { return (x.channel ? x.channel + ' — ' : '') + x.error; }).join('\n'); }
+  function adLinksWait(id, head, headBad) {
+    adNote(head + 'Жду ответа Telegram по ссылкам менеджера…');
+    adJobWait(id, function (err, r) {
+      var errs = adErrs(r.errors);
+      window.crmAds.list(head + (err ? 'Ссылки менеджера: ' + err : (r.made ? 'Новых ссылок менеджера: ' + r.made + '. ' : '') + 'Переходы обновлены у каналов: ' + (r.count || 0) + (errs ? '\nОшибки:\n' + errs : '')), !!(err || errs || headBad));
+    });
+  }
+  function adLinkHtml(u) {
+    return /^https?:\/\/(t|telegram)\.me\/[^\s"'<>]+$/.test(u) ? '<a href="' + opsEsc(u) + '" target="_blank" rel="noopener">' + opsEsc(u.replace(/^https?:\/\//, '')) + '</a>' : (u ? opsEsc(u) : '<span style="color:#b45f06;">нет</span>');
+  }
+  function adCount(n, w) { return n === null || n === undefined ? '' : ' · ' + w + ' <b>' + opsEsc(n) + '</b>'; }
+  function adEditRow() { return ((adSt.list || {}).rows || []).filter(function (r) { return adSt.edit && r.channel === adSt.edit.channel; })[0]; }
+  function adEditBody() {
+    var e = adSt.edit || {}, r = adEditRow() || {}, b = {}, link = String(e.link || '').trim(), clicks = String(e.clicks || '').trim();
+    if (e.link !== undefined && link !== r.managerLink) b.link = link;
+    if (clicks && clicks !== String(r.clicks)) b.clicks = clicks;
+    return b;
+  }
+  function adEditLeave() {
+    if (Object.keys(adEditBody()).length && !window.confirm('Правка канала ' + adSt.edit.channel + ' не сохранена. Закрыть без сохранения?')) return false;
+    adSt.edit = null;
+    return true;
+  }
+  function adRowHtml(r) {
+    var e = adSt.edit;
+    return '<label for="crmAdRowLink">Ссылка на менеджера</label><input type="text" id="crmAdRowLink" data-act="1" autocomplete="off" placeholder="https://t.me/m/…" value="' + opsEsc(e.link === undefined ? r.managerLink : e.link) + '" oninput="crmAds.editSet(\'link\', this.value)">' +
+      '<label for="crmAdRowClicks">Переходы</label><input type="text" id="crmAdRowClicks" data-act="1" autocomplete="off" inputmode="numeric" value="' + opsEsc(e.clicks === undefined ? r.clicks : e.clicks) + '" oninput="crmAds.editSet(\'clicks\', this.value)">' +
+      '<div class="help">Пустая ссылка сотрёт старую, пустые переходы ничего не изменят. «Обновить переходы» потом заменит ваше число данными Telegram. Если ссылка не из рабочего аккаунта, число останется, а у канала появится ошибка.</div>' +
+      '<div id="crmAdRowMsg" role="status" style="font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere;"></div>' +
+      '<button type="button" class="ad-g" data-act="1" onclick="crmAds.editSave()">Сохранить</button><button type="button" class="ad-g" data-act="1" onclick="crmAds.editStop()">Отмена</button>';
+  }
+  function adListDraw() {
+    var box = opsEl('crmAdList');
+    if (box) box.innerHTML = adListHtml();
+    adBusy(adSt.busy);
+  }
+  function adListHtml() {
+    if (adSt.listErr) return '<div class="error">' + opsEsc(adSt.listErr) + '</div>';
+    if (!adSt.list) return '<div class="help">Загружаю список…</div>';
+    if (!adSt.list.rows.length) return '<div class="help">В таблице нет каналов этого месяца</div>';
+    return '<div style="font-size:13px;color:#777;margin-top:8px;">Месяц ' + opsEsc(adSt.list.month.slice(5) + '.' + adSt.list.month.slice(0, 4)) + ', каналов: ' + adSt.list.rows.length + '</div>' + adSt.list.rows.map(function (r, i) {
+      return '<div class="ad-row"><b>' + opsEsc(r.channel) + '</b>' + (r.city ? ' <span style="color:#777;">· ' + opsEsc(r.city) + '</span>' : '') +
+        '<div>' + (r.city === 'Нячанг' ? 'Группа Нячанга: ' : r.city ? 'Группа Дананга: ' : 'Группа: ') + adLinkHtml(r.groupLink) + adCount(r.subs, 'подписки') + '</div>' +
+        (r.groupLink2 || r.city === 'Вьетнам' ? '<div>Группа Нячанга: ' + adLinkHtml(r.groupLink2) + adCount(r.subs2, 'подписки') + '</div>' : '') +
+        '<div>Менеджер: ' + adLinkHtml(r.managerLink) + adCount(r.clicks, 'переходы') + '</div>' +
+        (r === adEditRow() ? adRowHtml(r) : '<button type="button" class="ad-g" data-act="1" aria-label="Изменить ' + opsEsc(r.channel) + '" onclick="crmAds.edit(' + i + ')">Изменить</button>') + '</div>';
+    }).join('');
+  }
+  function adPostsHtml() {
+    return adSt.cities.map(function (c, i) {
+      var p = adSt.posts[c] || {}, t = p.html ? adDoc(p.html).textContent : '';
+      return '<div class="ad-row"><b>' + opsEsc(c) + '</b> <span style="font-size:12px;color:#777;">' + (p.at ? opsEsc(p.at) + ' · ' + opsEsc(p.who) : '') + (p.img ? ' · с картинкой' : '') + '</span>' +
+        '<div style="font-size:13px;color:' + (t ? '#777' : '#b45f06') + ';">' + (t ? opsEsc(t.slice(0, 90)) + (t.length > 90 ? '…' : '') : 'текста ещё нет') + '</div>' +
+        '<button type="button" class="ad-g" data-act="1" onclick="crmAds.open(' + i + ')">Изменить</button></div>';
+    }).join('');
+  }
+  function adState(k) {
+    var s = adSt.sent[k];
+    if (!s) return ['', ''];
+    if (s.state === 'sending') return ['отправляется…', '#777'];
+    if (s.state === 'sent') return ['отправлено ' + s.at + (s.note ? '. ' + s.note : ''), s.note ? '#b45f06' : '#2e7d32'];
+    return [(s.state === 'unsure' ? 'не подтверждено ' : 'не ушло ') + s.at + ': ' + s.error, '#c62828'];
+  }
+  function adFresh(k) { var s = adSt.sent[k]; return !s || s.state === 'failed'; }
+  function adBuiltHtml() {
+    var b = adSt.built;
+    if (!b) return '';
+    return (b.errors.length ? '<div style="color:#c62828;font-size:14px;margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere;"><b>Не собраны: ' + b.errors.length + '</b>\n' + opsEsc(adErrs(b.errors)) + '</div>' : '') +
+      b.items.map(function (x, i) {
+        var pic = x.kind === 'pic';
+        return '<div class="ad-row"><label style="display:flex;gap:8px;align-items:flex-start;margin:0;"><input type="checkbox" id="crmAdPick_' + i + '" onchange="crmAds.count()" style="width:auto;margin:3px 0 0;"><span><b>' +
+          opsEsc(pic ? 'Картинка: ' + x.city : x.key) + '</b>' + (pic ? '' : ' · ' + opsEsc(x.city)) + '<span id="crmAdSt_' + i + '" style="display:block;font-size:13px;"></span></span></label>' +
+          '<details><summary style="cursor:pointer;font-size:13px;color:#777;padding:6px 0;">Посмотреть</summary>' + (pic ? chatMediaHtml({ type: 'photo', path: x.img }) : '') +
+          '<div class="ad-txt">' + adHtml(adRuns(adDoc(x.html)).runs, 'open') + '</div></details></div>';
+      }).join('') +
+      (b.items.length ? '<button type="button" class="btn-calc" id="crmAdSend" data-act="1" onclick="crmAds.send()">Отправить в Travely</button>' : '');
+  }
+  function adStates(reset) {
+    var b = adSt.built;
+    if (!b || !opsEl('crmAdSend')) return;
+    b.items.forEach(function (x, i) {
+      var s = adState(x.key), el = opsEl('crmAdSt_' + i), c = opsEl('crmAdPick_' + i), going = (adSt.sent[x.key] || {}).state === 'sending';
+      el.textContent = s[0];
+      el.style.color = s[1];
+      if (reset || going) c.checked = !going && adFresh(x.key);
+      c.disabled = going;
+    });
+    window.crmAds.count();
+  }
+  function adSentMap(list) { adSt.sent = {}; (list || []).forEach(function (s) { adSt.sent[s.key] = s; }); }
+  function adWatch(month) {
+    var n = 0, w = ++adSt.watch;
+    (function tick() {
+      n += 1;
+      crmFetch('/access/ads', { month: month }, 'POST', function (r) {
+        if (w !== adSt.watch || !r || r.error) return;
+        adSentMap(r.sent);
+        var by = function (s) { return (r.sent || []).filter(function (x) { return x.state === s; }).length; }, bad = by('failed') + by('unsure');
+        adStates(!by('sending'));
+        if (by('sending')) { adNote('Отправляю, осталось: ' + by('sending')); if (n < 120) setTimeout(tick, 3000); return; }
+        adNote('Отправлено за месяц: ' + by('sent') + (bad ? '. Не ушло или не подтверждено: ' + bad + ' — причина у канала' : ''), bad);
+      }, function () { if (w === adSt.watch && n < 120) setTimeout(tick, 3000); });
+    })();
+  }
+  function adPicHtml() {
+    var img = adSt.cur.img;
+    return (img ? chatMediaHtml({ type: 'photo', path: img }) : '') + '<button type="button" class="ad-g" data-act="1" onclick="crmChat.choose(\'crmAdFile\')">' + (img ? 'Заменить картинку' : 'Добавить картинку') + '</button>' +
+      (img ? '<button type="button" class="ad-g" data-act="1" style="color:#c62828;" onclick="crmAds.pic()">Убрать картинку</button>' : '');
+  }
+  function adEmoHtml() {
+    var seen = {}, html = Object.keys(adSt.posts).map(function (c) { return adSt.posts[c].html || ''; }).join('') + adHtml(adRuns(opsEl('crmAdEd')).runs);
+    Array.prototype.forEach.call(adDoc(html).querySelectorAll('tg-emoji'), function (e) { seen[e.getAttribute('emoji-id')] = e.textContent; });
+    adSt.emo = Object.keys(seen).map(function (id) { return [id, seen[id]]; });
+    return adSt.emo.length ? '<div style="font-size:12px;color:#777;width:100%;">Премиум-смайлы из постов, вставить:</div>' + adSt.emo.map(function (x, i) {
+      return '<button type="button" onmousedown="event.preventDefault()" onclick="crmAds.emo(' + i + ')">' + opsEsc(x[1]) + '</button>';
+    }).join('') : '';
+  }
+  function adEditHtml() {
+    var c = adSt.cur, hold = ' onmousedown="event.preventDefault()"', p = adSt.posts[c.city] || {};
+    return '<div class="card"><button type="button" class="ad-g" onclick="crmAds.back()">← К рекламе</button><h3>Пост: ' + opsEsc(c.city) + '</h3>' +
+      '<div style="font-size:12px;color:#777;">' + (p.at ? 'Менял(а) ' + opsEsc(p.who) + ' ' + opsEsc(p.at) + '. ' : '') + 'Канал, кнопка и ссылка на менеджера допишутся сами.</div>' +
+      '<label for="crmAdFrom">Взять из Telegram: ссылка на сообщение</label><div style="display:flex;gap:6px;"><input type="text" id="crmAdFrom" placeholder="https://t.me/c/…/…" value="' + opsEsc(p.html ? '' : adSt.samples[c.city] || '') + '" style="flex:1;min-width:0;margin:0;">' +
+      '<button type="button" class="ad-g" data-act="1" style="margin:0;" onclick="crmAds.take()">Взять</button></div>' +
+      '<label id="crmAdLbl">Текст</label><div class="ad-bar">' + AD_TOOLS.map(function (t) {
+        return '<button type="button"' + hold + ' title="' + t[2] + '" aria-label="' + t[2] + '" onclick="crmAds.fmt(\'' + t[0] + '\')">' + t[1] + '</button>';
+      }).join('') + '<button type="button"' + hold + ' onclick="crmAds.link()">Ссылка в слове</button>' +
+      AD_GROUPS[c.city].map(function (g) { return '<button type="button"' + hold + ' onclick="crmAds.group(\'' + g[0] + '\')">Ссылка: ' + g[1] + '</button>'; }).join('') +
+      '<button type="button"' + hold + ' onclick="crmAds.fmt(\'\')">Очистить формат</button></div>' +
+      '<div id="crmAdUrlBox" style="display:none;gap:6px;margin:0 0 6px;"><input type="text" id="crmAdUrl" aria-label="Адрес ссылки" placeholder="https://… или пусто, чтобы убрать" style="flex:1;min-width:0;margin:0;"><button type="button" class="ad-g" style="margin:0;" onclick="crmAds.linkSet()">Готово</button></div>' +
+      '<div id="crmAdEd" class="ad-txt ad-ed" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="crmAdLbl" onpaste="crmAds.paste(event)" ondrop="event.preventDefault()"></div>' +
+      '<div id="crmAdEmo" class="ad-bar"></div>' +
+      '<label for="crmAdBtn">Надпись на кнопке</label><input type="text" id="crmAdBtn" maxlength="60" value="' + opsEsc(c.button) + '">' +
+      '<label>Картинка города</label><div id="crmAdPic">' + adPicHtml() + '</div><input type="file" id="crmAdFile" accept="image/jpeg,image/png" style="display:none;" onchange="crmAds.pic(this)">' +
+      '<div class="help">JPG или PNG до 10 МБ. Уйдёт в группу отдельным файлом без сжатия.</div>' +
+      '<div id="crmAdMsg" role="status" style="font-size:14px;margin-top:6px;white-space:pre-wrap;"></div>' +
+      '<button type="button" class="btn-calc" data-act="1" onclick="crmAds.save()">Сохранить</button></div>';
+  }
+  function adDraw() {
+    var box = opsEl('crmAdBox');
+    if (!box) return;
+    if (adSt.cur) {
+      box.innerHTML = adEditHtml();
+      adPaint(adRuns(adDoc((adSt.posts[adSt.cur.city] || {}).html || '')).runs);
+      opsEl('crmAdEmo').innerHTML = adEmoHtml();
+    } else {
+      box.innerHTML = '<div class="card"><h3>Реклама</h3><div id="crmAdMsg" role="status" style="font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere;"></div>' +
+        '<button type="button" class="btn-calc" data-act="1" onclick="crmAds.create()">Создать ссылки месяца</button>' +
+        '<button type="button" class="ad-g" data-act="1" onclick="crmAds.clicks()">Обновить переходы</button><button type="button" class="ad-g" data-act="1" onclick="crmAds.list()">Обновить список</button>' +
+        '<div id="crmAdList">' + adListHtml() + '</div></div>' +
+        '<div class="card"><h3>Тексты постов</h3>' + adPostsHtml() + '</div>' +
+        '<div class="card"><h3>Группа Travely</h3><div class="help">Сначала соберите и посмотрите посты. Отправленное в этом месяце второй раз само не уйдёт.</div>' +
+        '<button type="button" class="btn-calc" data-act="1" onclick="crmAds.build()">Собрать посты</button><div id="crmAdBuilt">' + adBuiltHtml() + '</div></div>';
+      adStates(true);
+    }
+    adNote(adSt.note, adSt.bad);
+    adBusy(adSt.busy);
+    chatLoadMedia();
+  }
+  function adClosing(on) { try { tg[on ? 'enableClosingConfirmation' : 'disableClosingConfirmation'](); } catch (e) {} }
+  if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('selectionchange', function () {
+    var ed = opsEl('crmAdEd'), s = ed && window.getSelection();
+    if (s && s.rangeCount && ed.contains(s.getRangeAt(0).commonAncestorContainer)) adSt.range = s.getRangeAt(0).cloneRange();
+  });
+  window.crmAds = {
+    load: function (note) {
+      var box = opsEl('crmAdBox'), fail = function (t) { if (box) box.innerHTML = '<div class="card"><div class="help">' + opsEsc(t) + '</div></div>'; };
+      adSt.cur = null;
+      adSt.edit = null;
+      adSt.built = null;
+      adSt.watch += 1;
+      adNote(note);
+      fail('Загружаю…');
+      crmFetch('/access/ads', {}, 'POST', function (r) {
+        if (!r || r.error) { fail((r && r.error) || 'Нет ответа'); return; }
+        adSt.posts = r.posts || {};
+        adSt.samples = r.samples || {};
+        adSt.cities = r.cities || [];
+        adSt.button = r.button || '';
+        adSentMap(r.sent);
+        if (adSt.cur) return;
+        adDraw();
+        window.crmAds.list();
+      }, function (e) { fail('Не получилось: ' + String((e && e.message) || e)); });
+    },
+    list: function (note, bad) {
+      var show = function (d, err) {
+        adSt.list = d;
+        adSt.listErr = err;
+        adListDraw();
+      };
+      if (note) adNote(note, bad);
+      show(null, '');
+      crmFetch('/access/ads/list', {}, 'POST', function (r) { show(r, !r || r.error ? (r && r.error) || 'Нет ответа' : ''); },
+        function (e) { show(null, 'Список не загрузился: ' + String((e && e.message) || e)); });
+    },
+    create: function () {
+      if (adSt.busy) return;
+      adNote('Создаю ссылки… до 3 минут, не закрывайте окно');
+      adPost('/access/ads/create', {}, function (r) {
+        var bad = r.errors.length > 0, head = 'Создано строк со ссылками: ' + r.created + '. ' + (bad ? '\nОшибки:\n' + adErrs(r.errors) + '\n' : '');
+        adSt.list = r;
+        adSt.listErr = '';
+        adSt.built = null;
+        adDraw();
+        if (r.jobId) adLinksWait(r.jobId, head, bad);
+        else adNote(head + (r.jobError ? 'Ссылки менеджера не созданы: ' + r.jobError : r.rows.length ? 'Ссылки менеджера есть у всех каналов' : 'Каналов этого месяца в таблице нет'), bad || r.jobError);
+      });
+    },
+    clicks: function () {
+      if (adSt.busy) return;
+      adNote('Запрашиваю…');
+      adPost('/access/ads/clicks', {}, function (r) { adLinksWait(r.jobId, ''); });
+    },
+    edit: function (i) {
+      var r = adSt.list.rows[i];
+      if (adSt.busy || !adEditLeave()) return;
+      adSt.edit = { channel: r.channel };
+      adListDraw();
+    },
+    editSet: function (k, v) { if (adSt.edit) adSt.edit[k] = v; },
+    editStop: function () {
+      if (adSt.busy) return;
+      adSt.edit = null;
+      adNote('');
+      adListDraw();
+    },
+    editSave: function () {
+      var e = adSt.edit, b = adEditBody();
+      if (!e || adSt.busy) return;
+      if (!Object.keys(b).length) { window.crmAds.editStop(); adNote('Без изменений'); return; }
+      b.channel = e.channel;
+      adNote('Сохраняю…');
+      adPost('/access/ads/manager', b, function () {
+        adSt.edit = null;
+        adSt.built = null;
+        adDraw();
+        window.crmAds.list('Канал ' + e.channel + ' сохранён');
+        try { window.scrollTo(0, 0); } catch (x) {}
+      });
+    },
+    open: function (i) {
+      var city = adSt.cities[i], p = adSt.posts[city] || {};
+      if (adSt.busy || !adEditLeave()) return;
+      adSt.watch += 1;
+      adSt.cur = { city: city, ver: String(p.ver || 0), button: p.button || adSt.button, img: p.img || '' };
+      adNote('');
+      adDraw();
+      adSt.was = adSnap();
+      adClosing(true);
+      try { window.scrollTo(0, 0); } catch (e) {}
+    },
+    leave: function () {
+      if (!adSt.cur) return adEditLeave();
+      if (opsEl('crmAdEd') && adSnap() !== adSt.was && !window.confirm('Правки поста не сохранены. Выйти без сохранения?')) return false;
+      adSt.cur = null;
+      adClosing(false);
+      return true;
+    },
+    back: function () { if (window.crmAds.leave()) window.crmAds.load(); },
+    fmt: function (k) {
+      var d = adRead(), all, a, z;
+      if (d.from === d.to) { adNote('Сначала выделите текст', true); return; }
+      adNote('');
+      all = d.runs.map(function (r) { return r.s; }).join('');
+      a = d.from ? all.lastIndexOf('\n', d.from - 1) + 1 : 0;
+      z = all.indexOf('\n', d.to) < 0 ? all.length : all.indexOf('\n', d.to);
+      if (k === 'blockquote') { d.from = a; d.to = z; }
+      var on = k && adSlice(d.runs, d.from, d.to).every(function (r) { return r.m[k] !== undefined || !r.s.trim(); });
+      adMark(d, function (m) {
+        if (!k || k === 'code') AD_TAGS.forEach(function (t) { if (t !== 'tg-emoji' && t !== k && !(t === 'blockquote' && (k || d.from > a || d.to < z))) delete m[t]; });
+        else if (k !== 'blockquote') { delete m.code; delete m.pre; }
+        if (on) delete m[k];
+        else if (k && !(k === 'code' && m['tg-emoji'] !== undefined)) m[k] = '';
+      });
+    },
+    link: function () {
+      var d = adRead();
+      if (d.from === d.to) { adNote('Сначала выделите слово, в которое поставить ссылку', true); return; }
+      adNote('');
+      adSt.link = d;
+      opsEl('crmAdUrl').value = (adSlice(d.runs, d.from, d.to)[0].m.a || '').replace(/^group:.*/, '');
+      opsEl('crmAdUrlBox').style.display = 'flex';
+      opsEl('crmAdUrl').focus();
+    },
+    linkSet: function () {
+      var u = opsEl('crmAdUrl').value.trim(), d = adSt.link;
+      if (u && !adHref(u)) { adNote('Адрес должен начинаться с https://', true); return; }
+      opsEl('crmAdUrlBox').style.display = 'none';
+      if (d) window.crmAds.group('', u, d);
+    },
+    group: function (g, url, at) {
+      var d = at || adRead(), v = g ? 'group:' + g : url;
+      if (d.from === d.to) { adNote('Сначала выделите слово, в которое поставить ссылку', true); return; }
+      adNote('');
+      adMark(d, function (m) { delete m.code; delete m.pre; if (v) m.a = v; else delete m.a; });
+    },
+    emo: function (i) { var x = adSt.emo[i]; if (x) adInsert([{ s: x[1], m: { 'tg-emoji': x[0] } }]); },
+    paste: function (e) {
+      var c = e.clipboardData, html = c && c.getData('text/html'), text = c && c.getData('text/plain');
+      if (!c) return;
+      e.preventDefault();
+      var runs = html ? adRuns(adDoc(html), true).runs : [];
+      adInsert(runs.length ? runs : [{ s: String(text || '').replace(/\r/g, ''), m: {} }]);
+    },
+    take: function () {
+      var c = adSt.cur, link = opsEl('crmAdFrom').value.trim();
+      if (adSt.busy || (opsEl('crmAdEd').textContent.trim() && !window.confirm('Заменить текст в окне текстом из Telegram?'))) return;
+      adNote('Читаю сообщение…');
+      adPost('/access/ads/post/read', { city: c.city, link: link }, function (r) {
+        adJobWait(r.jobId, function (err, x) {
+          var notes = x.notes || [];
+          if (adSt.cur !== c) return;
+          if (err) { adNote(err, true); return; }
+          adPaint(adRuns(adDoc(x.html || '')).runs);
+          if (x.button) opsEl('crmAdBtn').value = x.button;
+          opsEl('crmAdEmo').innerHTML = adEmoHtml();
+          adNote('Текст взят. Проверьте и нажмите «Сохранить»' + (notes.length ? '\n' + notes.join('\n') : ''), notes.length);
+        });
+      });
+    },
+    pic: function (inp) {
+      var c = adSt.cur, f = inp && inp.files && inp.files[0];
+      var set = function (img) { c.img = img; opsEl('crmAdPic').innerHTML = adPicHtml(); chatLoadMedia(); };
+      if (!c || adSt.busy || (inp && !f)) return;
+      if (!inp) { set(''); return; }
+      if (f.size > 10 * 1024 * 1024) { adNote('Картинка больше 10 МБ — выберите поменьше', true); return; }
+      adNote('Загружаю картинку…');
+      chatFileData({ file: f, kind: 'doc' }, function (err, d) {
+        if (err) { adNote(err, true); return; }
+        adPost('/access/templates/image', { data: d.data }, function (r) {
+          if (adSt.cur !== c) return;
+          set(r.img);
+          adNote('Картинка загружена. Нажмите «Сохранить»');
+        });
+      });
+    },
+    save: function () {
+      var c = adSt.cur;
+      if (!c || adSt.busy) return;
+      adNote('Сохраняю…');
+      adPost('/access/ads/post/save', { city: c.city, ver: c.ver, html: adHtml(adRuns(opsEl('crmAdEd')).runs), button: opsEl('crmAdBtn').value, img: c.img }, function (r) {
+        if (adSt.cur !== c) return;
+        adClosing(false);
+        window.crmAds.load(r.already ? 'Без изменений' : 'Пост «' + c.city + '» сохранён');
+      });
+    },
+    build: function () {
+      if (adSt.busy) return;
+      adNote('Собираю посты…');
+      adPost('/access/ads/build', {}, function (r) {
+        adSt.built = r;
+        adSentMap(r.sent);
+        adNote('Собрано постов: ' + r.items.filter(function (x) { return x.kind === 'post'; }).length + (r.errors.length ? ', не собрано: ' + r.errors.length : '') + '. Проверьте перед отправкой', r.errors.length);
+        adDraw();
+      });
+    },
+    count: function () {
+      var b = opsEl('crmAdSend');
+      if (b) b.textContent = 'Отправить в Travely: ' + adSt.built.items.filter(function (x, i) { return opsEl('crmAdPick_' + i).checked; }).length;
+    },
+    send: function () {
+      var b = adSt.built;
+      if (!b || adSt.busy) return;
+      var list = b.items.filter(function (x, i) { return opsEl('crmAdPick_' + i).checked; }).map(function (x) { return { key: x.key, again: adFresh(x.key) ? '' : adSt.sent[x.key].id }; });
+      var rep = list.filter(function (x) { return x.again; }).length;
+      if (!list.length) { adNote('Отметьте, что отправить', true); return; }
+      if (!window.confirm('Отправить в группу «Реклама в чатах Travely» сообщений: ' + list.length + '?' + (rep ? ' Из них ПОВТОРНО: ' + rep + '.' : '') + ' Уйдёт с личного аккаунта Никиты.')) return;
+      adNote('Ставлю в очередь…');
+      adPost('/access/ads/send', { rev: b.rev, items: list }, function (r) {
+        adNote('В очереди: ' + r.count + (r.skipped.length ? ', пропущено как уже отправленное: ' + r.skipped.length : ''));
+        adWatch(r.month);
+      });
+    }
+  };
+  var ADS_PANEL = '<style>' + [
+    '.ad-row { border-top: 1px solid var(--line); padding: 9px 0; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }',
+    '.ad-g { width: auto; margin: 6px 6px 0 0; padding: 8px 14px; background: var(--lav-soft); color: var(--ink); font-size: 14px; }',
+    '.ad-bar { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 6px; align-items: center; }',
+    '.ad-bar button { width: auto; margin: 0; padding: 6px 10px; min-width: 40px; min-height: 40px; background: var(--lav-soft); color: var(--ink); font-size: 14px; border-radius: 10px; font-weight: 400; }',
+    '.ad-txt { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.4; }',
+    '.ad-ed { min-height: 220px; max-height: 60vh; overflow-y: auto; padding: 10px; margin-bottom: 6px; border: 1.5px solid var(--line); border-radius: var(--r-s); background: var(--card); color: var(--ink); font-size: 16px; -webkit-user-select: text; user-select: text; }',
+    '.ad-ed:focus { outline: none; border-color: var(--lime); }',
+    '.ad-txt blockquote { display: inline; margin: 0; padding: 1px 4px 1px 8px; border-left: 3px solid var(--lav); background: var(--lav-soft); -webkit-box-decoration-break: clone; box-decoration-break: clone; }',
+    '.ad-txt pre { display: inline; margin: 0; white-space: pre-wrap; }',
+    '.ad-txt code, .ad-txt pre { font-family: monospace; background: var(--lav-soft); }',
+    '.ad-txt tg-spoiler { background: var(--line); border-radius: 4px; }',
+    '.ad-txt a { color: inherit; text-decoration: underline; }',
+    '.ad-txt a[href^="group:"] { background: var(--lime-soft); }',
+    '.ad-txt tg-emoji { outline: 1px dashed var(--lav); border-radius: 4px; }'
+  ].join('') + '</style><div id="crmAdBox"></div>';
   var CLIENTS_PANEL = '<div class="card"><h3>Клиенты</h3>' +
     '<div id="crmClFeed"><div style="display:flex;gap:8px;align-items:center;">' +
     '<input type="text" id="crmClQ" placeholder="Имя или @юзернейм" style="flex:1;margin:0;" onkeydown="if(event.key===\'Enter\')crmClients.load()">' +
@@ -3558,7 +4142,8 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   }
   window.crmCab = {
     home: function () {
-      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmTplPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel', 'crmRepPanel', 'crmVerPanel'].forEach(function (id) { var el = opsEl(id); if (el) el.style.display = 'none'; });
+      if (window.crmAds && !window.crmAds.leave()) return;
+      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmTplPanel', 'crmAdsPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel', 'crmRepPanel', 'crmVerPanel'].forEach(function (id) { var el = opsEl(id); if (el) el.style.display = 'none'; });
       var home = opsEl('crmCabHome');
       if (home) home.style.display = 'block';
       var adm = opsEl('crmCabAdmin');
@@ -3568,6 +4153,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmStPanel\')">Статусы сделок</button>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmRpPanel\')">Автоответы</button>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmTplPanel\')">Шаблоны</button>' +
+          '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmAdsPanel\')">Реклама</button>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmChPanel\')">Заявки и реквизиты</button>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmSecPanel\')">Разделы CRM</button>' +
           '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmPrPanel\')">Акции</button>' +
@@ -3576,6 +4162,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
           '<button type="button" class="btn-calc" id="crmPushBtn" onclick="crmCab.push()">Пуш в таблицу</button></div>'
         : (crmRole() === 'owner'
           ? '<div class="card"><h3>Владельцу</h3><button type="button" class="btn-calc" onclick="crmCab.open(\'crmTplPanel\')">Шаблоны</button>' +
+            '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmAdsPanel\')">Реклама</button>' +
             '<button type="button" class="btn-calc" onclick="crmCab.open(\'crmRepPanel\')">Расчёты за день</button></div>'
           : crmRole() === 'senior'
           ? '<div class="card"><h3>Таблица</h3><button type="button" class="btn-calc" id="crmPushBtn" onclick="crmCab.push()">Пуш в таблицу</button></div>'
@@ -3610,18 +4197,19 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       });
     },
     open: function (id) {
-      if (id !== 'crmVerPanel' && (crmRole() !== 'owner' || (!crmAdmin() && id !== 'crmRepPanel' && id !== 'crmTplPanel'))) return;
+      if (id !== 'crmVerPanel' && (crmRole() !== 'owner' || (!crmAdmin() && id !== 'crmRepPanel' && id !== 'crmTplPanel' && id !== 'crmAdsPanel'))) return;
       var rdb = opsEl('crmRepDebtBtn');
       if (rdb) rdb.style.display = crmAdmin() ? '' : 'none';
       var home = opsEl('crmCabHome');
       if (home) home.style.display = 'none';
-      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmTplPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel', 'crmRepPanel', 'crmVerPanel'].forEach(function (x) { var el = opsEl(x); if (el) el.style.display = x === id ? 'block' : 'none'; });
+      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmTplPanel', 'crmAdsPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel', 'crmRepPanel', 'crmVerPanel'].forEach(function (x) { var el = opsEl(x); if (el) el.style.display = x === id ? 'block' : 'none'; });
       if (id === 'crmVerPanel') { verLoad(); try { window.scrollTo(0, 0); } catch (e) {} }
       if (id === 'crmOpsPanel') window.crmOps.load();
       if (id === 'crmSecPanel') window.crmSec.load();
       if (id === 'crmStPanel') window.crmSt.load();
       if (id === 'crmRpPanel') window.crmReplies.load();
       if (id === 'crmTplPanel') window.crmTplAdm.load();
+      if (id === 'crmAdsPanel') window.crmAds.load();
       if (id === 'crmChPanel') window.crmChannels.load();
       if (id === 'crmPrPanel') window.crmPromos.load();
       if (id === 'crmDebtPanel') window.crmDebt.load();
@@ -3692,7 +4280,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     "html.crm-pc #crmCabHome:not([style*='none']){display:grid !important;}",
     "html.crm-pc #tourCard{left:auto !important;right:20px !important;width:calc(400px * var(--pcz));font-size:calc(14px * var(--pcz)) !important;}",
     "html.crm-pc #crmCabHome{grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:0 16px;align-items:start;}",
-    "html.crm-pc #crmOpsPanel,html.crm-pc #crmStPanel,html.crm-pc #crmRpPanel,html.crm-pc #crmTplPanel,html.crm-pc #crmChPanel,html.crm-pc #crmSecPanel,html.crm-pc #crmPrPanel,html.crm-pc #crmDebtPanel,html.crm-pc #crmRepPanel{max-width:1000px;}"].join('');
+    "html.crm-pc #crmOpsPanel,html.crm-pc #crmStPanel,html.crm-pc #crmRpPanel,html.crm-pc #crmTplPanel,html.crm-pc #crmAdsPanel,html.crm-pc #crmChPanel,html.crm-pc #crmSecPanel,html.crm-pc #crmPrPanel,html.crm-pc #crmDebtPanel,html.crm-pc #crmRepPanel{max-width:1000px;}"].join('');
   var pcOn = false;
   function pcTop() { if (pcOn && typeof window.scrollTo === 'function') window.scrollTo(0, 0); }
   function pcPlatform() {
@@ -3789,6 +4377,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   }
   window.crmApp = {
     show: function (key, opts) {
+      if (window.crmAds && !window.crmAds.leave()) return;
       if (tourCl && key !== 'calc') tourExit();
       crmCurTab = key;
       var blocked = !crmSecOpen(key);
@@ -3800,7 +4389,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       });
       var stub = opsEl('crmTab_stub');
       if (stub) stub.style.display = blocked ? 'block' : 'none';
-      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmTplPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel', 'crmRepPanel', 'crmVerPanel'].forEach(function (id) { var el = opsEl(id); if (el && key !== 'cab') el.style.display = 'none'; });
+      ['crmOpsPanel', 'crmStPanel', 'crmRpPanel', 'crmTplPanel', 'crmAdsPanel', 'crmChPanel', 'crmSecPanel', 'crmPrPanel', 'crmDebtPanel', 'crmRepPanel', 'crmVerPanel'].forEach(function (id) { var el = opsEl(id); if (el && key !== 'cab') el.style.display = 'none'; });
       pcTop();
       if (blocked) return;
       if (key === 'feed' && !(opts && opts.keep)) window.crmDeals.load();
@@ -3909,7 +4498,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
       d.id = x[0]; d.style.display = 'none'; d.innerHTML = x[1];
       app.appendChild(d);
     });
-    [['crmOpsPanel', OPS_PANEL], ['crmStPanel', ST_PANEL], ['crmRpPanel', RP_PANEL], ['crmTplPanel', TPL_PANEL], ['crmChPanel', CH_PANEL], ['crmSecPanel', SEC_PANEL], ['crmPrPanel', PR_PANEL], ['crmDebtPanel', DEBT_PANEL], ['crmRepPanel', REP_PANEL], ['crmVerPanel', VER_PANEL]].forEach(function (x) {
+    [['crmOpsPanel', OPS_PANEL], ['crmStPanel', ST_PANEL], ['crmRpPanel', RP_PANEL], ['crmTplPanel', TPL_PANEL], ['crmAdsPanel', ADS_PANEL], ['crmChPanel', CH_PANEL], ['crmSecPanel', SEC_PANEL], ['crmPrPanel', PR_PANEL], ['crmDebtPanel', DEBT_PANEL], ['crmRepPanel', REP_PANEL], ['crmVerPanel', VER_PANEL]].forEach(function (x) {
       var d = document.createElement('div');
       d.id = x[0]; d.style.display = 'none';
       d.innerHTML = '<button type="button" style="width:auto;margin:0 0 8px;padding:7px 14px;background:#ECE4F3;color:#2B3E2B;border-radius:999px;font-weight:700;" onclick="crmCab.home()">← Кабинет</button>' + x[1];
@@ -3920,7 +4509,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     bar.style.cssText = 'position:fixed;left:0;right:0;bottom:0;background:#fff;box-shadow:0 -4px 20px rgba(43,62,43,.08);z-index:50;padding-bottom:env(safe-area-inset-bottom);';
     try {
       var vm = document.createElement('style');
-      vm.textContent = '#crmTabbar button{min-height:48px;} @media (max-width:520px){ #crmOpsPanel,#crmStPanel,#crmRpPanel,#crmTplPanel,#crmChPanel,#crmSecPanel{padding:10px;} }';
+      vm.textContent = '#crmTabbar button{min-height:48px;} @media (max-width:520px){ #crmOpsPanel,#crmStPanel,#crmRpPanel,#crmTplPanel,#crmAdsPanel,#crmChPanel,#crmSecPanel{padding:10px;} }';
       document.head.appendChild(vm);
     } catch (e) {}
     bar.style.display = 'none';
