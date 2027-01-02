@@ -2855,6 +2855,9 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     setTimeout(tick, 1500);
   }
   function adErrs(list) { return (list || []).map(function (x) { return (x.channel ? x.channel + ' — ' : '') + x.error; }).join('\n'); }
+  function adErrBox(head, list) {
+    return list && list.length ? '<div style="color:#c62828;font-size:14px;margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere;"><b>' + head + ': ' + list.length + '</b>\n' + opsEsc(adErrs(list)) + '</div>' : '';
+  }
   function adLinksWait(id, head, headBad) {
     adNote(head + 'Жду ответа Telegram по ссылкам менеджера…');
     adJobWait(id, function (err, r) {
@@ -2894,9 +2897,10 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   function adListHtml() {
     if (adSt.listErr) return '<div class="error">' + opsEsc(adSt.listErr) + '</div>';
     if (!adSt.list) return '<div class="help">Загружаю список…</div>';
-    if (!adSt.list.rows.length) return '<div class="help">В таблице нет каналов этого месяца</div>';
-    return '<div style="font-size:13px;color:#777;margin-top:8px;">Месяц ' + opsEsc(adSt.list.month.slice(5) + '.' + adSt.list.month.slice(0, 4)) + ', каналов: ' + adSt.list.rows.length + '</div>' + adSt.list.rows.map(function (r, i) {
-      return '<div class="ad-row"><b>' + opsEsc(r.channel) + '</b>' + (r.city ? ' <span style="color:#777;">· ' + opsEsc(r.city) + '</span>' : '') +
+    var miss = adErrBox('Нет в таблице месяца', adSt.list.missing);
+    if (!adSt.list.rows.length) return miss + '<div class="help">В таблице нет каналов этого месяца</div>';
+    return '<div style="font-size:13px;color:#777;margin-top:8px;">Месяц ' + opsEsc(adSt.list.month.slice(5) + '.' + adSt.list.month.slice(0, 4)) + ', каналов: ' + adSt.list.rows.length + '</div>' + miss + adSt.list.rows.map(function (r, i) {
+      return '<div class="ad-row"><b>' + opsEsc(r.channel) + '</b>' + (r.city ? ' <span style="color:#777;">· ' + opsEsc(r.city) + '</span>' : '') + (r.net && r.net.toLowerCase() !== 'travely' ? ' <span style="color:#777;">· ' + opsEsc(r.net) + '</span>' : '') +
         '<div>' + (r.city === 'Нячанг' ? 'Группа Нячанга: ' : r.city ? 'Группа Дананга: ' : 'Группа: ') + adLinkHtml(r.groupLink) + adCount(r.subs, 'подписки') + '</div>' +
         (r.groupLink2 || r.city === 'Вьетнам' ? '<div>Группа Нячанга: ' + adLinkHtml(r.groupLink2) + adCount(r.subs2, 'подписки') + '</div>' : '') +
         '<div>Менеджер: ' + adLinkHtml(r.managerLink) + adCount(r.clicks, 'переходы') + '</div>' +
@@ -2922,7 +2926,7 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
   function adBuiltHtml() {
     var b = adSt.built;
     if (!b) return '';
-    return (b.errors.length ? '<div style="color:#c62828;font-size:14px;margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere;"><b>Не собраны: ' + b.errors.length + '</b>\n' + opsEsc(adErrs(b.errors)) + '</div>' : '') +
+    return adErrBox('Не собраны', b.errors) +
       b.items.map(function (x, i) {
         var pic = x.kind === 'pic';
         return '<div class="ad-row"><label style="display:flex;gap:8px;align-items:flex-start;margin:0;"><input type="checkbox" id="crmAdPick_' + i + '" onchange="crmAds.count()" style="width:auto;margin:3px 0 0;"><span><b>' +
@@ -3066,7 +3070,11 @@ window.CRM_CONFIG = { url: 'https://crm-calc.nikita-didenko-hr.workers.dev' };
     clicks: function () {
       if (adSt.busy) return;
       adNote('Запрашиваю…');
-      adPost('/access/ads/clicks', {}, function (r) { adLinksWait(r.jobId, ''); });
+      adPost('/access/ads/clicks', {}, function (r) {
+        var errs = adErrs(r.errors), head = errs ? 'Ошибки:\n' + errs + '\n' : '';
+        if (r.jobId) adLinksWait(r.jobId, head, !!errs);
+        else adNote(head, true);
+      });
     },
     edit: function (i) {
       var r = adSt.list.rows[i];
